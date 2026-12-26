@@ -36,7 +36,7 @@ void InstallUpdate() {
     std::thread([] {
         std::string u, s, n, exe, sums; { std::lock_guard<std::mutex> l(g_m); u = g_url; s = g_sums; n = g_name; } std::wstring why = L"The download failed."; bool ok = n.find_first_of("\\/:") == std::string::npos && get(wide(s), sums, 1 << 20) && get(wide(u), exe, 200 << 20);
         if (ok) { std::string h = sha256(exe); size_t p = h.empty() ? std::string::npos : sums.find(h); ok = p != std::string::npos && sums.substr(p, sums.find('\n', p) - p).find(n) != std::string::npos; if (!ok) why = L"The download did not match its checksum, so it was not run."; }
-        if (ok) { wchar_t t[MAX_PATH]; GetTempPathW(MAX_PATH, t); std::wstring f = std::wstring(t) + wide(n); HANDLE w = CreateFileW(f.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); DWORD k = 0; ok = w != INVALID_HANDLE_VALUE && WriteFile(w, exe.data(), (DWORD)exe.size(), &k, nullptr) && k == exe.size(); if (w != INVALID_HANDLE_VALUE) CloseHandle(w); if (ok && (INT_PTR)ShellExecuteW(nullptr, L"runas", f.c_str(), L"/SILENT", nullptr, SW_SHOWNORMAL) <= 32) { ok = false; why = L"The installer was not started."; } }
+        if (ok) { wchar_t t[MAX_PATH]; GetTempPathW(MAX_PATH, t); std::wstring f = std::wstring(t) + wide(n); HANDLE w = CreateFileW(f.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); DWORD k = 0; ok = w != INVALID_HANDLE_VALUE && WriteFile(w, exe.data(), (DWORD)exe.size(), &k, nullptr) && k == exe.size(); if (w != INVALID_HANDLE_VALUE) CloseHandle(w); if (ok && (INT_PTR)ShellExecuteW(nullptr, L"open", f.c_str(), L"/SILENT", nullptr, SW_SHOWNORMAL) <= 32) { ok = false; why = L"The installer was not started."; } }
         if (!ok) tell(5, L"", why); g_busy = false;
     }).detach();
 }

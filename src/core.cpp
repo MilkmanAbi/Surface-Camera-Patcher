@@ -29,6 +29,18 @@ static int inspect(const std::vector<BYTE>& b, size_t* at = nullptr) {
     return hits == 1 ? kind : 0;
 }
 std::wstring CameraDevice() { wchar_t l[2048]{}; return CM_Get_Device_ID_ListW(L"DISPLAY\\QCOM_AVSTREAM_8480", l, 2048, CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT) == CR_SUCCESS ? l : L""; }
+// While hidden, the camera is missing from every device list in the user's session, even for administrators. Only its registry entry shows.
+bool CameraHiddenFromHere() {
+    HKEY k; if (!CameraDevice().empty() || RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Enum\\DISPLAY\\QCOM_AVStream_8480", 0, KEY_READ, &k)) return false; RegCloseKey(k);
+    SC_HANDLE m = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT), s = m ? OpenServiceW(m, SVC_NAME, SERVICE_QUERY_STATUS) : nullptr; bool ours = s != nullptr; if (s) CloseServiceHandle(s); if (m) CloseServiceHandle(m); return ours;
+}
+// The service shows the camera whenever it starts or stops, so start it if needed and then stop it.
+void UnhideThroughService() {
+    if (!CameraHiddenFromHere()) return; SC_HANDLE m = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT), s = m ? OpenServiceW(m, SVC_NAME, SERVICE_START | SERVICE_STOP | SERVICE_QUERY_STATUS) : nullptr; SERVICE_STATUS st{};
+    auto wait = [&](DWORD w) { for (int i = 0; i < 100; i++) { if (QueryServiceStatus(s, &st) && st.dwCurrentState == w) return; Sleep(100); } };
+    if (s) { if (QueryServiceStatus(s, &st) && st.dwCurrentState == SERVICE_STOPPED) { StartServiceW(s, 0, nullptr); wait(SERVICE_RUNNING); } ControlService(s, SERVICE_CONTROL_STOP, &st); wait(SERVICE_STOPPED); CloseServiceHandle(s); } if (m) CloseServiceHandle(m); for (int i = 0; i < 20 && CameraDevice().empty(); i++) Sleep(100);
+}
+bool DriverSupported() { std::vector<BYTE> b; auto s = StockPlugin(); return !s.empty() && readAll(s, b) && inspect(b) == 1; }
 static DEVINST node() { auto d = CameraDevice(); DEVINST n = 0; return !d.empty() && CM_Locate_DevNodeW(&n, &d[0], CM_LOCATE_DEVNODE_NORMAL) == CR_SUCCESS ? n : 0; }
 std::wstring StockPlugin() {
     DEVINST d = node(); if (!d) return L""; wchar_t inf[MAX_PATH]{}, path[MAX_PATH]{}; ULONG n = sizeof inf; DEVPROPTYPE t; if (CM_Get_DevNode_PropertyW(d, &DEVPKEY_Device_DriverInfPath, &t, (BYTE*)inf, &n, 0)) return L"";

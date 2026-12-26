@@ -9,7 +9,7 @@ enum class Plug : DWORD { NoCamera, Unknown, Stock, Ours, OtherPatched };   // w
 enum : DWORD { CMD_STATUS = 1, CMD_HIDE = 2, CMD_SHOW = 3, CMD_REPAIR = 4 };
 struct SvcReply { DWORD magic; Plug plug; DWORD hidden; DWORD ok; };
 
-std::wstring CameraDevice();                 // the camera's device id, empty when this is not a supported laptop
+std::wstring CameraDevice(); bool CameraHiddenFromHere(); void UnhideThroughService(); bool DriverSupported();                 // the camera's device id, empty when this is not a supported laptop
 std::wstring StockPlugin();                  // Qualcomm's own file, inside the installed driver package
 std::wstring ActivePlugin();                 // what Windows loads now
 bool PluginIsPatched(const std::wstring& f); // checks the actual bytes, never just the path

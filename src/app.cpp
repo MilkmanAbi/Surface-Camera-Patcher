@@ -76,7 +76,16 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_CLOSE: DestroyWindow(h); return 0; case WM_ENDSESSION: if (w) save(); return 0; case WM_DESTROY: tray(NIM_DELETE); save(); PostQuitMessage(0); return 0;
     } return DefWindowProcW(h, m, w, l);
 }
+// The app never needs admin rights, and as administrator it could not be reached by a normal second start. If something
+// started it that way, start it again as the signed-in user, with the desktop's own token.
+static bool restartAsUser(bool quiet) {
+    HANDLE t = nullptr; TOKEN_ELEVATION_TYPE e = TokenElevationTypeDefault; DWORD n = 0; if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &t)) return false; GetTokenInformation(t, TokenElevationType, &e, sizeof e, &n); CloseHandle(t); if (e != TokenElevationTypeFull) return false;
+    DWORD pid = 0; GetWindowThreadProcessId(GetShellWindow(), &pid); HANDLE p = pid ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) : nullptr, d = nullptr; bool ok = false;
+    if (p && OpenProcessToken(p, TOKEN_DUPLICATE, &t)) { if (DuplicateTokenEx(t, TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY | TOKEN_ADJUST_DEFAULT | TOKEN_ADJUST_SESSIONID, nullptr, SecurityImpersonation, TokenPrimary, &d)) { wchar_t me[MAX_PATH]; GetModuleFileNameW(nullptr, me, MAX_PATH); std::wstring c = L"\"" + std::wstring(me) + (quiet ? L"\" /tray" : L"\""); STARTUPINFOW si{sizeof si}; PROCESS_INFORMATION pi{}; ok = CreateProcessWithTokenW(d, 0, me, &c[0], 0, nullptr, nullptr, &si, &pi) != 0; if (ok) { AllowSetForegroundWindow(pi.dwProcessId); CloseHandle(pi.hThread); CloseHandle(pi.hProcess); } CloseHandle(d); } CloseHandle(t); }
+    if (p) CloseHandle(p); return ok;
+}
 int AppMain(HINSTANCE inst, bool quiet) {
+    if (restartAsUser(quiet)) return 0;
     HANDLE one = CreateMutexW(nullptr, TRUE, L"SurfaceCameraPatcher.App"); if (GetLastError() == ERROR_ALREADY_EXISTS) { if (HWND w = FindWindowW(L"SurfaceCameraPatcherTray", nullptr)) { DWORD pid; GetWindowThreadProcessId(w, &pid); AllowSetForegroundWindow(pid); if (!quiet) PostMessageW(w, WM_APP_SHOW, 0, 0); } return 0; }
     g_inst = inst; SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); g_quit = CreateEventW(nullptr, TRUE, FALSE, nullptr); g_kick = CreateEventW(nullptr, FALSE, FALSE, nullptr); g_taskbar = RegisterWindowMessageW(L"TaskbarCreated");
     WNDCLASSW c{}; c.lpfnWndProc = proc; c.hInstance = inst; c.lpszClassName = L"SurfaceCameraPatcherTray"; RegisterClassW(&c); g_msgWnd = CreateWindowW(c.lpszClassName, APP_NAME, WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr); load(); g_wantHide = g_app.opt.hide && g_app.opt.vcam; g_wantCam = g_app.opt.vcam; tray(NIM_ADD); EngineSettings(g_app.set); EngineStart(g_msgWnd, WM_APP_PICTURE); std::thread a(serviceLink), b(cameraThread); SetTimer(g_msgWnd, T_UPDATE, 8000, nullptr); if (!quiet) UiShow(inst);
