@@ -1,5 +1,7 @@
 # Surface Camera Patcher
 
+> Microslop and Qualcon won't fix their camera drivers and it's horrid AI processing mess, this is a little utility to make it less unbearable for the time being...
+
 **[Easy install guide, with pictures](https://milkmanabi.github.io/Surface-Camera-Patcher/docs/)**
 
 ![The app: camera picture on the left, sliders on the right](docs/img/app.png)
