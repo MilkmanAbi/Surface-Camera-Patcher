@@ -63,7 +63,7 @@ static bool resources() {
 static void dropAll() { g_bb.Reset(); g_rt.Reset(); g_b.Reset(); g_c.Reset(); g_sc.Reset(); g_pic[0] = {}; g_pic[1] = {}; g_vs.Reset(); g_ps.Reset(); g_smp.Reset(); g_cb.Reset(); g_dc.Reset(); g_d3.Reset(); }
 static bool target() { if (g_bb) return true; if (FAILED(g_sc->ResizeBuffers(0, 0, 0, DXGI_FORMAT_UNKNOWN, 0))) return false; ComPtr<ID3D11Texture2D> t; ComPtr<IDXGISurface> s; g_sc->GetBuffer(0, IID_PPV_ARGS(&t)); g_sc->GetBuffer(0, IID_PPV_ARGS(&s)); if (!t || !s) return false; g_d3->CreateRenderTargetView(t.Get(), nullptr, &g_rt); D2D1_BITMAP_PROPERTIES1 p = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), (float)g_dpi, (float)g_dpi); g_c->CreateBitmapFromDxgiSurface(s.Get(), &p, &g_bb); g_c->SetTarget(g_bb.Get()); g_c->SetDpi((float)g_dpi, (float)g_dpi); return g_bb != nullptr; }
 
-static void preview() { EnginePreview(g_w && !IsIconic(g_w), g_cmp); }
+static void preview() { EnginePreview(g_w && !IsIconic(g_w) && !g_app.locked, g_cmp); }
 static void page(float x, float w, float& y) {
     Settings& s = g_app.set; Settings def; Options& o = g_app.opt; bool ch = false; auto head = [&](const wchar_t* t) { text(t, {x, y, x + w, y + 28}, g_fBold.Get(), P.text); y += 32; }; auto card = [&](float h) { Rc r = {x, y, x + w, y + h}; box(r, 7, P.card, &P.border); };
     auto sliders = [&](int pg, bool (*on)(const Slider&)) { for (auto& q : kSliders) if (q.page == pg) { float h = 58 + height(q.hint, w - 20, g_fSmall.Get()); card(h); ch |= slider({x, y, x + w, y + h}, q, s.*q.v, def.*q.v, on(q)); y += h + 6; } };
@@ -101,7 +101,8 @@ static void frame() {
     float x = W - pw - 4; static const wchar_t* tabs[] = {L"Picture", L"Noise", L"Camera and app"}; k = segments({x, 18, x + pw - 16, 52}, tabs, 3, g_page); if (k >= 0 && k != g_page) { g_page = k; g_scroll = 0; g_dirty = true; } g_clip = {x - 4, 64, W, H}; g_c->PushAxisAlignedClip(g_clip, D2D1_ANTIALIAS_MODE_ALIASED); g_clipOn = true; float c = 68 - g_scroll, c0 = c; page(x, pw - 16, c); g_content = c - c0 + 8; g_clipOn = false; g_c->PopAxisAlignedClip(); float mxs = std::max(0.f, g_content - (H - 68)); if (g_scroll > mxs || g_scroll < 0) { g_scroll = std::clamp(g_scroll, 0.f, mxs); g_dirty = true; } if (mxs > 0) { float vh = H - 76, th = std::max(36.f, vh * (H - 68) / g_content), t = 68 + (vh - th) * g_scroll / mxs; box({W - 8, t, W - 5, t + th}, 1.5f, P.track); }
     HRESULT hr = g_c->EndDraw(); if (SUCCEEDED(hr)) hr = g_sc->Present(0, 0); if (hr == D2DERR_RECREATE_TARGET || hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) { dropAll(); InvalidateRect(g_w, nullptr, FALSE); } if (g_focus > g_ids) g_focus = 1; }
 static void act() { g_dirty = false; frame(); g_pressed = g_released = g_dbl = false; g_key = 0; if (!g_down) g_active = 0; if (g_dirty) { g_dirty = false; frame(); } }
-static void restyle() { ThemeTitleBar(g_w); }
+static void restyle() {   // black lines on light windows, white on dark ones
+    ThemeTitleBar(g_w); for (int big = 0; big < 2; big++) SendMessageW(g_w, WM_SETICON, big, (LPARAM)LoadImageW(GetModuleHandleW(nullptr), ThemeIsDark() ? L"WHITE" : L"BLACK", IMAGE_ICON, GetSystemMetricsForDpi(big ? SM_CXICON : SM_CXSMICON, g_dpi), GetSystemMetricsForDpi(big ? SM_CYICON : SM_CYSMICON, g_dpi), LR_SHARED)); }
 static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     float s = g_dpi / 96.f; switch (m) {
     case WM_PAINT: { PAINTSTRUCT p; BeginPaint(h, &p); EndPaint(h, &p); act(); return 0; } case WM_ERASEBKGND: return 1;
@@ -112,6 +113,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_MOUSEWHEEL: g_scroll -= GET_WHEEL_DELTA_WPARAM(w) / 120.f * 72; act(); return 0;
     case WM_KEYDOWN: if (w == VK_TAB) { g_focus += GetKeyState(VK_SHIFT) < 0 ? -1 : 1; if (g_focus < 1) g_focus = g_ids; if (g_focus > g_ids) g_focus = 1; g_focusMoved = true; } else if (w == VK_ESCAPE) { UiHide(); return 0; } else g_key = (int)w; act(); return 0;
     case WM_SETTINGCHANGE: if (ThemeChanged(l)) { ThemeRefresh(); restyle(); InvalidateRect(h, nullptr, FALSE); } return 0; case WM_CLOSE: UiHide(); return 0; case WM_DESTROY: g_w = nullptr; return 0; } return DefWindowProcW(h, m, w, l); }
+void UiLock() { if (g_w) preview(); }
 bool UiVisible() { return g_w && IsWindowVisible(g_w); }
 void UiShow(HINSTANCE inst) {
     if (g_w) { if (IsIconic(g_w)) ShowWindow(g_w, SW_RESTORE); SetForegroundWindow(g_w); return; } static bool reg; if (!reg) { ThemeInit(); WNDCLASSW c{}; c.style = CS_DBLCLKS; c.lpfnWndProc = proc; c.hInstance = inst; c.lpszClassName = L"SurfaceCameraPatcherWindow"; c.hCursor = LoadCursor(nullptr, IDC_ARROW); c.hIcon = LoadIconW(inst, L"APP"); RegisterClassW(&c); reg = true; }

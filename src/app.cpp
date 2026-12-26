@@ -1,5 +1,8 @@
 // The tray app: owns the virtual camera, tells the service to hide the real one, keeps settings.
 #include "app.h"
+#include "log.h"
+#include "theme.h"
+#include <wtsapi32.h>
 #include "core.h"
 #include "shared.h"
 #include <mfapi.h>
@@ -38,7 +41,7 @@ static void serviceLink() {
         bool ok = p != INVALID_HANDLE_VALUE; if (ok && g_repair.exchange(false)) ok = ask(p, CMD_REPAIR, r);
         if (ok) ok = ask(p, g_wantHide && g_camReady ? CMD_HIDE : CMD_SHOW, r);   // never hide the real camera before ours exists
         if (!ok && p != INVALID_HANDLE_VALUE) { CloseHandle(p); p = INVALID_HANDLE_VALUE; }
-        SvcMsg now{ok, ok && r.hidden, ok ? (DWORD)r.plug : (DWORD)PluginState()}; if (now.on != last.on || now.hidden != last.hidden || now.plug != last.plug) { last = now; PostMessageW(g_msgWnd, WM_APP_STATE, 2, (LPARAM) new SvcMsg(now)); }
+        EngineCameraHidden(ok && r.hidden); SvcMsg now{ok, ok && r.hidden, ok ? (DWORD)r.plug : (DWORD)PluginState()}; if (now.on != last.on || now.hidden != last.hidden || now.plug != last.plug) { last = now; PostMessageW(g_msgWnd, WM_APP_STATE, 2, (LPARAM) new SvcMsg(now)); }
         if (WaitForMultipleObjects(2, hs, FALSE, ok ? 60000 : 3000) == WAIT_OBJECT_0) break;
     }
     if (note) unsub(note); if (sv) CloseServiceHandle(sv); if (sm) CloseServiceHandle(sm);
@@ -56,14 +59,14 @@ static void cameraThread() {
         while (!in) { DWORD w = WaitForMultipleObjects(2, hs, FALSE, 1000); if (w == WAIT_OBJECT_0) goto done; if (w == WAIT_OBJECT_0 + 1) in = true; if ((cam != nullptr) != (g_wantCam != 0) && w == WAIT_TIMEOUT) set(g_wantCam != 0); }
         Sl8Hello m{}; DWORD n = 0; ResetEvent(ev); if (!ReadFile(p, &m, sizeof m, nullptr, &o) && GetLastError() == ERROR_IO_PENDING && WaitForMultipleObjects(2, hs, FALSE, 2000) != WAIT_OBJECT_0 + 1) CancelIo(p); GetOverlappedResult(p, &o, &n, TRUE);
         if (n == sizeof m && m.magic == SL8_MAGIC && m.w >= 160 && m.h >= 120 && m.w <= SL8_MAXW && m.h <= SL8_MAXH && !(m.w & 1) && !(m.h & 1)) {
-            EngineViewer(true, m.w, m.h); PostMessageW(g_msgWnd, WM_APP_STATE, 4, (LPARAM) new ViewMsg{true, m.w, m.h}); BYTE x; ResetEvent(ev); if (!ReadFile(p, &x, 1, nullptr, &o) && GetLastError() == ERROR_IO_PENDING && WaitForMultipleObjects(2, hs, FALSE, INFINITE) == WAIT_OBJECT_0) { CancelIo(p); GetOverlappedResult(p, &o, &n, TRUE); } EngineViewer(false, 0, 0); PostMessageW(g_msgWnd, WM_APP_STATE, 4, (LPARAM) new ViewMsg{false, 0, 0}); }
+            Log(L"an app opened the camera, %ux%u", m.w, m.h); EngineViewer(true, m.w, m.h); PostMessageW(g_msgWnd, WM_APP_STATE, 4, (LPARAM) new ViewMsg{true, m.w, m.h}); BYTE x; ResetEvent(ev); if (!ReadFile(p, &x, 1, nullptr, &o) && GetLastError() == ERROR_IO_PENDING && WaitForMultipleObjects(2, hs, FALSE, INFINITE) == WAIT_OBJECT_0) { CancelIo(p); GetOverlappedResult(p, &o, &n, TRUE); } EngineViewer(false, 0, 0); Log(L"the app closed it"); PostMessageW(g_msgWnd, WM_APP_STATE, 4, (LPARAM) new ViewMsg{false, 0, 0}); }
         DisconnectNamedPipe(p); if (WaitForSingleObject(g_quit, 0) == WAIT_OBJECT_0) break;
     }
 done:
     if (p != INVALID_HANDLE_VALUE) { CancelIo(p); CloseHandle(p); } if (cam) { cam->Shutdown(); cam->Release(); } CloseHandle(ev); MFShutdown(); CoUninitialize();
 }
 // ---- tray
-static void tray(DWORD op) { NOTIFYICONDATAW n{sizeof n}; n.hWnd = g_msgWnd; n.uID = 1; n.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP; n.uCallbackMessage = WM_APP_TRAY; n.hIcon = (HICON)LoadImageW(g_inst, L"APP", IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED); wcscpy_s(n.szTip, g_app.viewer ? APP_NAME L" - camera in use" : APP_NAME); Shell_NotifyIconW(op, &n); if (op == NIM_ADD) { n.uVersion = NOTIFYICON_VERSION_4; Shell_NotifyIconW(NIM_SETVERSION, &n); } }
+static void tray(DWORD op) { NOTIFYICONDATAW n{sizeof n}; n.hWnd = g_msgWnd; n.uID = 1; n.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP; n.uCallbackMessage = WM_APP_TRAY; n.hIcon = (HICON)LoadImageW(g_inst, ThemeTaskbarDark() ? L"WHITE" : L"BLACK", IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED); wcscpy_s(n.szTip, g_app.viewer ? APP_NAME L" - camera in use" : APP_NAME); Shell_NotifyIconW(op, &n); if (op == NIM_ADD) { n.uVersion = NOTIFYICON_VERSION_4; Shell_NotifyIconW(NIM_SETVERSION, &n); } }
 static void menu() {
     POINT q; GetCursorPos(&q); HMENU m = CreatePopupMenu(); AppendMenuW(m, 0, 1, L"Open"); SetMenuDefaultItem(m, 1, FALSE); AppendMenuW(m, MF_SEPARATOR, 0, nullptr); AppendMenuW(m, g_app.opt.hide ? MF_CHECKED : 0, 2, L"Hide the built-in camera from apps"); AppendMenuW(m, g_app.set.flip ? MF_CHECKED : 0, 5, L"Mirror the picture"); AppendMenuW(m, g_app.autostart ? MF_CHECKED : 0, 3, L"Start when I sign in"); if (g_app.upd == 3) AppendMenuW(m, 0, 4, (L"Install update " + g_app.updVersion).c_str()); AppendMenuW(m, MF_SEPARATOR, 0, nullptr); AppendMenuW(m, 0, 9, L"Quit (brings back the built-in camera)");
     SetForegroundWindow(g_msgWnd); int c = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, q.x, q.y, 0, g_msgWnd, nullptr); DestroyMenu(m); if (c == 1) UiShow(g_inst); if (c == 2) { g_app.opt.hide ^= 1; OptionsChanged(); UiState(); } if (c == 5) { g_app.set.flip ^= 1; SettingsChanged(); UiState(); } if (c == 3) { SetAutostart(!g_app.autostart); UiState(); } if (c == 4) InstallUpdate(); if (c == 9) DestroyWindow(g_msgWnd);
@@ -76,6 +79,8 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_APP_STATE:
         if (w == 1) { auto* u = (UpdMsg*)l; g_app.upd = u->s; if (!u->ver.empty()) g_app.updVersion = u->ver; g_app.updText = u->text; if (u->s == 3) { NOTIFYICONDATAW n{sizeof n}; n.hWnd = h; n.uID = 1; n.uFlags = NIF_INFO; wcscpy_s(n.szInfoTitle, APP_NAME); swprintf_s(n.szInfo, L"Version %ls is available. Open the app to install it.", g_app.updVersion.c_str()); n.dwInfoFlags = NIIF_RESPECT_QUIET_TIME; Shell_NotifyIconW(NIM_MODIFY, &n); } delete u; }
         if (w == 2) { auto* s = (SvcMsg*)l; g_app.service = s->on; g_app.hidden = s->hidden; g_app.plug = s->plug; delete s; } if (w == 3) { auto* c = (CamMsg*)l; g_app.vcamOn = c->on; g_app.vcamError = SUCCEEDED(c->h) ? L"" : c->h == E_ACCESSDENIED ? L"Camera access is turned off in Windows Settings." : L"Windows could not create the virtual camera."; delete c; } if (w == 4) { auto* v = (ViewMsg*)l; g_app.viewer = v->on; g_app.vw = v->w; g_app.vh = v->h; delete v; tray(NIM_MODIFY); } UiState(); return 0;
+    case WM_SETTINGCHANGE: if (ThemeChanged(l)) tray(NIM_MODIFY); return 0;
+    case WM_WTSSESSION_CHANGE: if (w == WTS_SESSION_LOCK || w == WTS_SESSION_UNLOCK) { g_app.locked = w == WTS_SESSION_LOCK; UiLock(); } return 0;   // no preview behind the lock screen
     case WM_TIMER: if (w == T_SAVE) { KillTimer(h, T_SAVE); save(); } if (w == T_UPDATE) { SetTimer(h, T_UPDATE, 24 * 3600 * 1000, nullptr); if (g_app.opt.updates) CheckUpdates(false); } return 0;
     case WM_CLOSE: DestroyWindow(h); return 0; case WM_ENDSESSION: if (w) save(); return 0; case WM_DESTROY: tray(NIM_DELETE); save(); PostQuitMessage(0); return 0;
     } return DefWindowProcW(h, m, w, l);
@@ -88,10 +93,18 @@ static bool restartAsUser(bool quiet) {
     if (p && OpenProcessToken(p, TOKEN_DUPLICATE, &t)) { if (DuplicateTokenEx(t, TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY | TOKEN_ADJUST_DEFAULT | TOKEN_ADJUST_SESSIONID, nullptr, SecurityImpersonation, TokenPrimary, &d)) { wchar_t me[MAX_PATH]; GetModuleFileNameW(nullptr, me, MAX_PATH); std::wstring c = L"\"" + std::wstring(me) + (quiet ? L"\" /tray" : L"\""); STARTUPINFOW si{sizeof si}; PROCESS_INFORMATION pi{}; ok = CreateProcessWithTokenW(d, 0, me, &c[0], 0, nullptr, nullptr, &si, &pi) != 0; if (ok) { AllowSetForegroundWindow(pi.dwProcessId); CloseHandle(pi.hThread); CloseHandle(pi.hProcess); } CloseHandle(d); } CloseHandle(t); }
     if (p) CloseHandle(p); return ok;
 }
+// The camera driver did not let go. Leave the process (Windows then closes our side), restart Windows' camera service through
+// ours, and come back.
+static void stuck(const wchar_t* what) {
+    static std::atomic<bool> once; if (once.exchange(true)) Sleep(INFINITE); DWORD c = CMD_RESET, n = 0; SvcReply r{}; BOOL ok = CallNamedPipeW(SVC_PIPE, &c, sizeof c, &r, sizeof r, &n, 3000); Log(L"stuck (%ls): camera service restarted %d, restarting the app", what, ok && r.ok);
+    wchar_t me[MAX_PATH]; GetModuleFileNameW(nullptr, me, MAX_PATH); std::wstring a = L"\"" + std::wstring(me) + (UiVisible() ? L"\" /restart show" : L"\" /restart"); STARTUPINFOW si{sizeof si}; PROCESS_INFORMATION pi{}; if (CreateProcessW(me, &a[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) AllowSetForegroundWindow(pi.dwProcessId);
+    TerminateProcess(GetCurrentProcess(), 3);
+}
 int AppMain(HINSTANCE inst, bool quiet) {
     if (restartAsUser(quiet)) return 0; SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);   // until the camera is ready, then just above normal
     HANDLE one = CreateMutexW(nullptr, TRUE, L"SurfaceCameraPatcher.App"); if (GetLastError() == ERROR_ALREADY_EXISTS) { if (HWND w = FindWindowW(L"SurfaceCameraPatcherTray", nullptr)) { DWORD pid; GetWindowThreadProcessId(w, &pid); AllowSetForegroundWindow(pid); if (!quiet) PostMessageW(w, WM_APP_SHOW, 0, 0); } return 0; }
     g_inst = inst; SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); g_quit = CreateEventW(nullptr, TRUE, FALSE, nullptr); g_kick = CreateEventW(nullptr, FALSE, FALSE, nullptr); g_taskbar = RegisterWindowMessageW(L"TaskbarCreated");
-    WNDCLASSW c{}; c.lpfnWndProc = proc; c.hInstance = inst; c.lpszClassName = L"SurfaceCameraPatcherTray"; RegisterClassW(&c); g_msgWnd = CreateWindowW(c.lpszClassName, APP_NAME, WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr); load(); g_wantHide = g_app.opt.hide && g_app.opt.vcam; g_wantCam = g_app.opt.vcam; tray(NIM_ADD); EngineSettings(g_app.set); EngineStart(g_msgWnd, WM_APP_PICTURE); std::thread a(serviceLink), b(cameraThread); SetTimer(g_msgWnd, T_UPDATE, 8000, nullptr); if (!quiet) UiShow(inst);
+    WNDCLASSW c{}; c.lpfnWndProc = proc; c.hInstance = inst; c.lpszClassName = L"SurfaceCameraPatcherTray"; RegisterClassW(&c); g_msgWnd = CreateWindowW(c.lpszClassName, APP_NAME, WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr); load(); g_wantHide = g_app.opt.hide && g_app.opt.vcam; g_wantCam = g_app.opt.vcam; tray(NIM_ADD); EngineSettings(g_app.set); EngineStuck = stuck; EngineStart(g_msgWnd, WM_APP_PICTURE); std::thread a(serviceLink), b(cameraThread); SetTimer(g_msgWnd, T_UPDATE, 8000, nullptr); if (!quiet) UiShow(inst);
+    WTSRegisterSessionNotification(g_msgWnd, NOTIFY_FOR_THIS_SESSION); Log(L"started, version %ls", APP_VERSION);
     MSG m; while (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); } UiHide(); SetEvent(g_quit); a.join(); b.join(); EngineStop(); CloseHandle(one); return 0;
 }

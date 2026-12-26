@@ -27,6 +27,7 @@ static const int W = 1920, H = 1080, RAWSZ = 2592000;
 struct Par { float K = 1.45f, Rd = 2.59f, Ratio = 1, Nmax = 24, Lo = 5.5f, Hi = 10, Spat = 1, Step = 1, WbR = 1.78f, WbB = 1.51f, Gain = 8, View = 0, First = 1, Level = 0, Black = 64, Grain = .2f, ColS = 1, Calm = 1.5f, Speck = .6f, Contrast = .25f, Sat = 1, Sharp = 0, Flip = 0, Raw = 0; };
 
 #include "gpu.inc"
+#include "log.h"
 #include "stats.inc"
 #include "cpu.inc"
 
@@ -54,10 +55,18 @@ static std::wstring findGroup() {   // the camera group that contains the Qualco
         if (!readable && maybe.empty()) maybe = s; }
     return maybe;
 }
+void (*EngineStuck)(const wchar_t*) = nullptr; static std::atomic<bool> g_hidden; void EngineCameraHidden(bool h) { g_hidden = h; }
+// A time limit on calls into the camera driver, which can simply never return. Costs nothing while all is well.
+struct Limit {
+    const wchar_t* what; PTP_TIMER t; static void CALLBACK hit(PTP_CALLBACK_INSTANCE, void* c, PTP_TIMER) { if (EngineStuck) EngineStuck(((Limit*)c)->what); }
+    Limit(const wchar_t* w, int ms) : what(w) { t = CreateThreadpoolTimer(hit, this, nullptr); LARGE_INTEGER d; d.QuadPart = -10000LL * ms; FILETIME f{d.LowPart, (DWORD)d.HighPart}; if (t) SetThreadpoolTimer(t, &f, 0, 0); }
+    ~Limit() { if (t) { SetThreadpoolTimer(t, nullptr, 0, 0); WaitForThreadpoolTimerCallbacks(t, TRUE); CloseThreadpoolTimer(t); } }
+};
 struct Cam {
     ComPtr<IMFMediaSource> src; ComPtr<IMFSourceReader> r; ComPtr<IKsControl> ks; std::thread th; std::mutex m; std::condition_variable cv; std::vector<BYTE> raw, nv; double t = 0; bool fresh = false, isRaw = false; std::atomic<bool> stop{false}; std::atomic<HRESULT> err{S_OK};
     void ctl(ULONG a, ULONG b, ULONG c) { KSPROPERTY p{}; p.Set = CTL; p.Id = 6; p.Flags = KSPROPERTY_TYPE_SET; ULONG d[3] = {a, b, c}, n = 0; CK(ks->KsProperty(&p, sizeof p, d, sizeof d, &n)); }
     void open(bool wantRaw) {
+        Limit lim(L"start", 15000);
         auto l = findGroup(); if (l.empty()) throw Fail{E_FAIL, "camera group"}; ComPtr<IMFAttributes> a; CK(MFCreateAttributes(&a, 2)); a->SetGUID(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID); a->SetString(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK, l.c_str()); CK(MFCreateDeviceSource(a.Get(), &src));
         isRaw = wantRaw && PluginIsPatched(ActivePlugin());   // the stock plug-in crashes on this control, so check its real bytes every time
         if (isRaw) { CK(src.As(&ks)); ctl(1, 0, 0); ctl(2, 0, 1); }
@@ -67,7 +76,13 @@ struct Cam {
     }
     void pump() {
         CoInitializeEx(nullptr, COINIT_MULTITHREADED); std::vector<BYTE> a(RAWSZ), b(W * H * 3 / 2);
+#ifdef TEST_STALL
+        int seen_ = 0;
+#endif
         while (!stop) {
+#ifdef TEST_STALL   // tests only: behave like a driver that stops answering
+            if (++seen_ > 30) Sleep(INFINITE);
+#endif
             DWORD i, f; LONGLONG ts; ComPtr<IMFSample> s; HRESULT h = r->ReadSample(0, 0, &i, &f, &ts, &s); if (FAILED(h) || (f & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_ENDOFSTREAM))) { err = FAILED(h) ? h : E_FAIL; cv.notify_all(); break; } if (!s) continue;
             if (isRaw) { ComPtr<IMFAttributes> q; UINT32 n = 0; if (FAILED(s->GetUnknown(META, IID_PPV_ARGS(&q))) || FAILED(q->GetBlobSize(RAWB, &n)) || n != (UINT32)RAWSZ || FAILED(q->GetBlob(RAWB, a.data(), n, &n))) continue; }
             ComPtr<IMFMediaBuffer> mb; if (FAILED(s->ConvertToContiguousBuffer(&mb))) continue; ComPtr<IMF2DBuffer> d2; if (SUCCEEDED(mb.As(&d2))) d2->ContiguousCopyTo(b.data(), (DWORD)b.size()); else { BYTE* p; DWORD l; if (SUCCEEDED(mb->Lock(&p, nullptr, &l))) { memcpy(b.data(), p, std::min((size_t)l, b.size())); mb->Unlock(); } }
@@ -76,7 +91,10 @@ struct Cam {
         CoUninitialize();
     }
     bool get(std::vector<BYTE>& a, std::vector<BYTE>& b, double& when) { std::unique_lock<std::mutex> l(m); cv.wait_for(l, std::chrono::milliseconds(200), [&] { return fresh || FAILED(err.load()); }); if (!fresh) return false; raw.swap(a); nv.swap(b); raw.resize(RAWSZ); nv.resize(W * H * 3 / 2); fresh = false; when = t; return true; }
-    ~Cam() { stop = true; if (th.joinable()) th.join(); r.Reset(); ks.Reset(); if (src) src->Shutdown(); }
+    ~Cam() {   // the reader waits for one more frame. If the stream has stalled that frame never comes, and the light would stay on
+        Limit lim(L"stop", 5000); stop = true; if (th.joinable()) { if (WaitForSingleObject(th.native_handle(), 1000) == WAIT_TIMEOUT && src) { Log(L"camera stalled while stopping, forcing it"); std::thread([s = src] { s->Shutdown(); }).detach(); } th.join(); }
+        r.Reset(); ks.Reset(); if (src) src->Shutdown();
+    }
 };
 
 #include "shared.h"
@@ -92,7 +110,7 @@ static std::wstring explain(const Fail& f) {
     wchar_t b[200]; swprintf_s(b, L"The camera did not start (%S, %08lx). Trying again.", f.what, f.h); return b;
 }
 template <class G> static void session(Sender& tx, G& g, const int cpu) {
-    Settings s; Cam cam; cam.open(true); Stats st; std::vector<BYTE> raw, nv; int n = 0, fr = 0; double t0 = now(), lastSeen = t0, work = 0, lag = 0; float baseR = g.p.WbR, baseB = g.p.WbB; Info inf; inf.running = true; inf.haveRaw = cam.isRaw; int was = -1;
+    Settings s; Cam cam; cam.open(true); Log(L"camera on, raw %d", cam.isRaw); Stats st; std::vector<BYTE> raw, nv; int n = 0, fr = 0; double t0 = now(), lastSeen = t0, work = 0, lag = 0; float baseR = g.p.WbR, baseB = g.p.WbB; Info inf; inf.running = true; inf.haveRaw = cam.isRaw; int was = -1;
     for (;;) {
         bool pv, vw; int cmp; UINT32 w, h; { std::lock_guard<std::mutex> l(g_m); if (g_quit || !(g_preview || g_viewer)) return; s = g_set; pv = g_preview; vw = g_viewer; cmp = g_cmp; w = g_viewer ? g_vw : W; h = g_viewer ? g_vh : H; } if (s.cpu != cpu) return; double when;
         if (!cam.get(raw, nv, when)) { if (FAILED(cam.err.load())) throw Fail{cam.err.load(), "stream"}; if (now() - lastSeen > 6) throw Fail{E_FAIL, "no pictures"}; continue; }
@@ -110,8 +128,10 @@ template <class G> static void session(Sender& tx, G& g, const int cpu) {
 static void loop() {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED); MFStartup(MF_VERSION); Sender tx;
     for (;;) {
-        { std::unique_lock<std::mutex> l(g_m); g_cv.wait(l, [] { return g_quit || g_preview || g_viewer; }); if (g_quit) break; } std::wstring err; try { bool cpu; { std::lock_guard<std::mutex> l(g_m); cpu = g_set.cpu != 0; } if (cpu) { auto g = std::make_unique<Cpu>(); session(tx, *g, 1); } else { Gpu g; g.init(shaderText(), false); session(tx, g, 0); } } catch (const Fail& f) { err = explain(f); }
-        bool idle; { std::unique_lock<std::mutex> l(g_m); idle = !(g_preview || g_viewer); g_info.running = false; g_info.error = err; g_fresh = true; } PostMessageW(g_wnd, g_msg, 0, 0); if (idle) tx.drop();
+        { std::unique_lock<std::mutex> l(g_m); g_cv.wait(l, [] { return g_quit || g_preview || g_viewer; }); if (g_quit) break; } std::wstring err; try { bool cpu; { std::lock_guard<std::mutex> l(g_m); cpu = g_set.cpu != 0; } if (cpu) { auto g = std::make_unique<Cpu>(); session(tx, *g, 1); } else { Gpu g; g.init(shaderText(), false); session(tx, g, 0); } } catch (const Fail& f) { err = explain(f); Log(L"camera fault: %S %08lx", f.what, f.h); }
+        bool idle; { std::unique_lock<std::mutex> l(g_m); idle = !(g_preview || g_viewer); g_info.running = false; g_info.error = err; g_fresh = true; } PostMessageW(g_wnd, g_msg, 0, 0); if (idle) tx.drop(); if (err.empty()) Log(L"camera off");
+        // nobody is watching, so the sensor must lose power. If it has not after nine seconds, something is stuck
+        if (idle && g_hidden) { bool on = true; for (int i = 0; i < 3 && on; i++) { std::unique_lock<std::mutex> l(g_m); if (g_cv.wait_for(l, std::chrono::seconds(3), [] { return g_quit || g_preview || g_viewer; })) on = false; else { l.unlock(); on = g_hidden && SensorPowered(); } } if (on && EngineStuck) EngineStuck(L"light still on"); }
         if (!err.empty()) { std::unique_lock<std::mutex> l(g_m); g_cv.wait_for(l, std::chrono::seconds(2), [] { return g_quit; }); }
     }
     tx.drop(); MFShutdown(); CoUninitialize();

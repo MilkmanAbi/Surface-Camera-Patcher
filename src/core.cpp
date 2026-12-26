@@ -40,6 +40,10 @@ void UnhideThroughService() {
     auto wait = [&](DWORD w) { for (int i = 0; i < 100; i++) { if (QueryServiceStatus(s, &st) && st.dwCurrentState == w) return; Sleep(100); } };
     if (s) { if (QueryServiceStatus(s, &st) && st.dwCurrentState == SERVICE_STOPPED) { StartServiceW(s, 0, nullptr); wait(SERVICE_RUNNING); } ControlService(s, SERVICE_CONTROL_STOP, &st); wait(SERVICE_STOPPED); CloseServiceHandle(s); } if (m) CloseServiceHandle(m); for (int i = 0; i < 20 && CameraDevice().empty(); i++) Sleep(100);
 }
+bool SensorPowered() {
+    ULONG n = 0; if (CM_Get_Device_ID_List_SizeW(&n, L"ACPI", CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT)) return false; std::vector<wchar_t> b(n + 1); if (CM_Get_Device_ID_ListW(L"ACPI", b.data(), n, CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT)) return false;
+    for (wchar_t* s = b.data(); *s; s += wcslen(s) + 1) if (wcsstr(s, L"VEN_OVTI&DEV_02C1")) { DEVINST d; CM_POWER_DATA p{}; ULONG k = sizeof p; DEVPROPTYPE t; if (!CM_Locate_DevNodeW(&d, s, 0) && !CM_Get_DevNode_PropertyW(d, &DEVPKEY_Device_PowerData, &t, (BYTE*)&p, &k, 0)) return p.PD_MostRecentPowerState == PowerDeviceD0; } return false;
+}
 // Surface Laptop 8s come with one of two cameras. The raw format here is that of the 2 megapixel OmniVision OV02C10; the 12 megapixel Sony IMX681 differs.
 bool SensorSupported() { ULONG n = 0; if (CM_Get_Device_ID_List_SizeW(&n, L"ACPI", CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT)) return false; std::vector<wchar_t> b(n + 1); if (CM_Get_Device_ID_ListW(L"ACPI", b.data(), n, CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT)) return false; for (wchar_t* s = b.data(); *s; s += wcslen(s) + 1) if (wcsstr(s, L"VEN_OVTI&DEV_02C1") || wcsstr(s, L"OVTI02C1")) return true; return false; }
 bool DriverSupported() { std::vector<BYTE> b; auto s = StockPlugin(); return !s.empty() && readAll(s, b) && inspect(b) == 1; }
@@ -59,7 +63,7 @@ static bool point(const std::wstring& f) {
     std::wstring v = f, w = expand(L"%SystemRoot%"); if (_wcsnicmp(v.c_str(), w.c_str(), w.size()) == 0) v = L"%SystemRoot%" + v.substr(w.size());
     HKEY k; if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, kKey, 0, KEY_SET_VALUE, &k)) return false; LONG r = RegSetValueExW(k, nullptr, 0, REG_EXPAND_SZ, (const BYTE*)v.c_str(), (DWORD)(v.size() + 1) * 2); RegCloseKey(k); return !r;
 }
-static bool stopCameraService() {   // it holds the plug-in open; Windows starts it again when a camera is used
+bool StopCameraService() {   // it holds the plug-in open; Windows starts it again when a camera is used
     SC_HANDLE m = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT), s = m ? OpenServiceW(m, L"FrameServer", SERVICE_STOP | SERVICE_QUERY_STATUS) : nullptr; bool ok = false;
     if (s) { SERVICE_STATUS st{}; ControlService(s, SERVICE_CONTROL_STOP, &st); for (int i = 0; i < 80 && !ok; i++) { QueryServiceStatus(s, &st); ok = st.dwCurrentState == SERVICE_STOPPED; if (!ok) { Sleep(100); if (i % 10 == 9) ControlService(s, SERVICE_CONTROL_STOP, &st); } } CloseServiceHandle(s); }
     if (m) CloseServiceHandle(m); return ok;
@@ -70,7 +74,7 @@ bool PatchPlugin(std::wstring& why) {
     if (inspect(b, &at) != 1) { why = L"This version of the camera driver is not supported yet. Nothing was changed."; return false; }
     auto dst = ourPlugin(), dir = AppDir() + L"\\camera"; memcpy(&b[at], kFixed, sizeof kFixed); std::vector<BYTE> have; bool ready = readAll(dst, have) && have == b;
     if (ready && same(ActivePlugin(), dst)) return true;
-    if (!stopCameraService()) { why = L"The camera is busy. Close apps that use it and try again."; return false; }
+    if (!StopCameraService()) { why = L"The camera is busy. Close apps that use it and try again."; return false; }
     if (!ready) {
         CreateDirectoryW(dir.c_str(), nullptr); std::wstring from = src.substr(0, src.rfind(L'\\') + 1), tmp = dst + L".new";
         for (auto n : {L"eva.dll", L"SurfaceCameraTelemetryAdapter.dll"}) if (GetFileAttributesW((from + n).c_str()) != INVALID_FILE_ATTRIBUTES && !CopyFileW((from + n).c_str(), (dir + L"\\" + n).c_str(), FALSE)) { why = L"The camera plug-in's helper files could not be copied."; return false; }
@@ -85,7 +89,7 @@ bool RestorePlugin(std::wstring& why) {
     auto s = StockPlugin(); if (s.empty()) {   // no camera device right now: use the path noted when patching, if that file is still an original
         wchar_t p[1024]{}; DWORD n = sizeof p; std::vector<BYTE> b; if (!RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\SurfaceCameraPatcher", L"OriginalPlugin", RRF_RT_REG_SZ, nullptr, p, &n) && readAll(p, b) && inspect(b) == 1) s = p; }
     if (s.empty()) { why = L"The original camera plug-in was not found."; return false; } if (same(ActivePlugin(), s)) return true;
-    if (!point(s)) { why = L"The original camera plug-in could not be put back."; return false; } stopCameraService(); return true;
+    if (!point(s)) { why = L"The original camera plug-in could not be put back."; return false; } StopCameraService(); return true;
 }
 bool CameraHidden() { DEVINST d = node(); DWORD v = 0; ULONG n = sizeof v; DEVPROPTYPE t = 0; return d && !CM_Get_DevNode_PropertyW(d, &kSession, &t, (BYTE*)&v, &n, 0) && t == DEVPROP_TYPE_UINT32 && v == 0; }
 bool HideCamera(bool hide) { DEVINST d = node(); if (!d) return false; if (CameraHidden() == hide) return true; DWORD zero = 0; return !CM_Set_DevNode_PropertyW(d, &kSession, hide ? DEVPROP_TYPE_UINT32 : DEVPROP_TYPE_EMPTY, hide ? (BYTE*)&zero : nullptr, hide ? sizeof zero : 0, 0) && CameraHidden() == hide; }

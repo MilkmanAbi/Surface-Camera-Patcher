@@ -39,6 +39,7 @@ struct Feed {
         if (!f || f->count == seen) return; LONG64 c = f->count; LONG i = f->latest; if (i < 0 || i >= (LONG)SL8_SLOTS || f->w[i] != w || f->h[i] != h) return;
         memcpy(last.data(), f->nv12[i], last.size()); seen = c; any = true;
     }
+    void unlink() { if (pipe != INVALID_HANDLE_VALUE) CloseHandle(pipe); pipe = INVALID_HANDLE_VALUE; tried = 0; }
     void close() { if (pipe != INVALID_HANDLE_VALUE) CloseHandle(pipe); pipe = INVALID_HANDLE_VALUE; if (f) UnmapViewOfFile(f); f = nullptr; if (map) CloseHandle(map); map = nullptr; if (ev) CloseHandle(ev); ev = nullptr; }
 };
 
@@ -66,9 +67,10 @@ public:
     }
     void down() { stop(); std::lock_guard<std::mutex> l(m); if (q) q->Shutdown(); q.Reset(); src = nullptr; }
     void loop() {
-        CoInitializeEx(nullptr, COINIT_MULTITHREADED); Feed fd; fd.open(w, h); LONGLONG lastT = 0;
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED); Feed fd; fd.open(w, h); LONGLONG lastT = 0; ULONGLONG asked = GetTickCount64();
         for (;;) {
-            { std::lock_guard<std::mutex> l(m); if (!run) break; } fd.link(w, h);
+            { std::lock_guard<std::mutex> l(m); if (!run) break; if (!want.empty()) asked = GetTickCount64(); }
+            if (GetTickCount64() - asked < 3000) fd.link(w, h); else { fd.unlink(); WaitForSingleObject(wake, 500); continue; }   // open but not asking (paused, frozen): let the camera switch off
             HANDLE hs[2] = {wake, fd.ev}; WaitForMultipleObjects(fd.ev ? 2 : 1, hs, FALSE, 33); fd.fetch(w, h);
             LONGLONG now = MFGetSystemTime(); if (now - lastT < 300000) { Sleep((DWORD)((300000 - (now - lastT)) / 10000)); now = MFGetSystemTime(); }   // at most about 30 a second; repeats the last frame when the sensor is slower
             std::lock_guard<std::mutex> l(m); if (!run) break; if (want.empty()) continue; ComPtr<IUnknown> tok = want.front(); want.erase(want.begin()); lastT = now; send(fd, tok.Get(), now);
@@ -87,7 +89,7 @@ public:
     STDMETHODIMP QueueEvent(MediaEventType t, REFGUID g, HRESULT s, const PROPVARIANT* v) override { auto x = queue(); return x ? x->QueueEventParamVar(t, g, s, v) : MF_E_SHUTDOWN; }
     STDMETHODIMP GetMediaSource(IMFMediaSource** s) override { std::lock_guard<std::mutex> l(m); if (!src) return MF_E_SHUTDOWN; (*s = src)->AddRef(); return S_OK; }
     STDMETHODIMP GetStreamDescriptor(IMFStreamDescriptor** s) override { return sd.CopyTo(s); }
-    STDMETHODIMP RequestSample(IUnknown* t) override { std::lock_guard<std::mutex> l(m); if (!q) return MF_E_SHUTDOWN; if (!run) return MF_E_INVALIDREQUEST; want.push_back(t); return S_OK; }
+    STDMETHODIMP RequestSample(IUnknown* t) override { std::lock_guard<std::mutex> l(m); if (!q) return MF_E_SHUTDOWN; if (!run) return MF_E_INVALIDREQUEST; want.push_back(t); SetEvent(wake); return S_OK; }
     STDMETHODIMP SetStreamState(MF_STREAM_STATE s) override { if (s == st) return S_OK; if (s == MF_STREAM_STATE_RUNNING) return start(nullptr); if (s == MF_STREAM_STATE_STOPPED) { stop(); return S_OK; } return MF_E_INVALID_STATE_TRANSITION; }
     STDMETHODIMP GetStreamState(MF_STREAM_STATE* s) override { *s = st; return S_OK; }
     STDMETHODIMP_(NTSTATUS) KsProperty(PKSPROPERTY, ULONG, LPVOID, ULONG, ULONG*) override { return HRESULT_FROM_WIN32(ERROR_SET_NOT_FOUND); }

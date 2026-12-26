@@ -40,7 +40,8 @@ static void client(HANDLE p) {
         if (c == CMD_HIDE && !hiding) { if (PluginState() == Plug::Ours) { hiding = true; want(1); r.ok = CameraHidden(); } else r.ok = 0; }
         else if (c == CMD_SHOW && hiding) { hiding = false; want(-1); }
         else if (c == CMD_REPAIR) { std::lock_guard<std::mutex> l(g_m); r.ok = PatchPlugin(why); }
-        else if (c == 0 || c > CMD_REPAIR) r.ok = 0;
+        else if (c == CMD_RESET) { static ULONGLONG last; std::lock_guard<std::mutex> l(g_m); ULONGLONG t = GetTickCount64(); r.ok = !last || t - last > 10000; if (r.ok) { last = t; r.ok = StopCameraService(); } }   // the camera is stuck
+        else if (c == 0 || c > CMD_RESET) r.ok = 0;
         r.plug = PluginState(); r.hidden = CameraHidden(); if (!io(p, &r, sizeof r, true, ev)) break;
     }
     if (hiding) want(-1); CloseHandle(ev); DisconnectNamedPipe(p); CloseHandle(p); g_clients--;

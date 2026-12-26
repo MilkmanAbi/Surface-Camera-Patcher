@@ -9,6 +9,8 @@ enum { CMP_NONE, CMP_RAW, CMP_SURFACE };
 struct Info { bool running = false, haveRaw = false; float fps = 0, delay = 0, gain = 0, light = 0, noise = 0, load = 0; int hist[64]{}; float mean = 0, dark = 0, blown = 0; std::wstring error; };
 void EngineStart(HWND notify, UINT msg);          // msg is posted when a new picture is ready
 void EngineStop();
+extern void (*EngineStuck)(const wchar_t* what);  // called when the camera does not stop or start; must not return
+void EngineCameraHidden(bool hidden);             // while hidden nobody else can be using the sensor
 void EngineSettings(const Settings& s);
 void EnginePreview(bool on, int compare);         // the app's own window is showing the picture
 void EngineViewer(bool on, UINT32 w, UINT32 h);   // another app opened the virtual camera
