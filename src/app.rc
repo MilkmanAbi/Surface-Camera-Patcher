@@ -1,6 +1,8 @@
 #include <windows.h>
 #include "version.h"
 APP ICON "app.ico"
+WHITE ICON "white.ico"
+BLACK ICON "black.ico"
 SHADERS RCDATA "shaders.hlsl"
 1 RT_MANIFEST "app.manifest"
 1 VERSIONINFO
