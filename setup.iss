@@ -30,10 +30,11 @@ Name: autostart; Description: "Start when I sign in (recommended)"
 Name: desktopicon; Description: "Put a shortcut on the desktop"; Flags: unchecked
 
 [Files]
+Source: "build\SurfaceCameraPatcher.exe"; DestName: "check.exe"; Flags: dontcopy
 Source: "build\SurfaceCameraPatcher.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "build\vcam.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion
-Source: "build\SurfaceCameraPatcher.exe"; DestName: "check.exe"; Flags: dontcopy
+; last file: the [Run] entries come before ssPostInstall, so our own setup has to happen here
+Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: SetUpCamera
 
 [Icons]
 Name: "{commonprograms}\Surface Camera Patcher"; Filename: "{app}\SurfaceCameraPatcher.exe"
@@ -58,13 +59,13 @@ function RunApp(Exe, Args: String; var Text: String): Boolean;
 var
   Code: Integer;
   Lines: TArrayOfString;
-  Log: String;
+  LogFile: String;
 begin
-  Log := ExpandConstant('{tmp}\result.txt');
-  DeleteFile(Log);
-  Result := Exec(Exe, Args + ' "' + Log + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+  LogFile := ExpandConstant('{tmp}\result.txt');
+  DeleteFile(LogFile);
+  Result := Exec(Exe, Args + ' "' + LogFile + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
   Text := '';
-  if LoadStringsFromFile(Log, Lines) and (GetArrayLength(Lines) > 0) then Text := Lines[0];
+  if LoadStringsFromFile(LogFile, Lines) and (GetArrayLength(Lines) > 0) then Text := Lines[0];
 end;
 
 // ask the running app to close, and wait until it has
@@ -103,14 +104,14 @@ begin
   Result := '';
 end;
 
-procedure CurStepChanged(CurStep: TSetupStep);
+procedure SetUpCamera();
 var
   Why: String;
 begin
-  if CurStep = ssPostInstall then begin
-    Ready := RunApp(ExpandConstant('{app}\SurfaceCameraPatcher.exe'), '/setup', Why);
-    if not Ready then
-      SuppressibleMsgBox('The camera was left as it was.' + #13#10#13#10 + Why, mbError, MB_OK, IDOK);
+  Ready := RunApp(ExpandConstant('{app}\SurfaceCameraPatcher.exe'), '/setup', Why);
+  if Ready then Log('Camera set up') else begin
+    Log('Camera setup failed: ' + Why);
+    SuppressibleMsgBox('The camera was left as it was.' + #13#10#13#10 + Why, mbError, MB_OK, IDOK);
   end;
 end;
 
