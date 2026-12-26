@@ -15,9 +15,9 @@ struct Stats{ std::vector<BYTE> prev; float K=1.45f,R2=6.7f; bool have=false; do
   // brightness: follow what the camera's own picture shows, a touch brighter, but not below a dim-room level: that picture keeps darkening itself at night
   float isp=0;
   void see(const BYTE*nv,int st){double s=0;int n=0;for(int y=8;y<H;y+=16)for(int x=8;x<W;x+=16){double v=std::clamp((nv[(size_t)y*st+x]-16)/219.,0.,1.);s+=pow(v,2.2);n++;}isp=(float)(s/n);}
-  float light=0;
+  float light=0; bool toned=false;   // the first frame starts at the right level
   void tone(Par&p,float bias,float maxBoost,bool snap){double s=0;for(int y=0;y<33;y++)for(int x=0;x<60;x++)s+=std::clamp(.2f*grid[y][x][0]*p.WbR+.7f*grid[y][x][1]+.1f*grid[y][x][2]*p.WbB,0.f,959.f)/959;s=std::max(s/(33*60),1e-4);
-    light=(float)s;float want=(isp>0?std::max(1.25f*isp,.028f):.045f),g=std::clamp((float)(want/s),.7f,maxBoost)*bias;float far_=fabsf(logf(g/p.Gain));p.Gain*=powf(g/p.Gain,snap?.35f:far_>.7f?.2f:.08f);}
+    light=(float)s;float want=(isp>0?std::max(1.25f*isp,.028f):.045f),g=std::clamp((float)(want/s),.7f,maxBoost)*bias;if(!toned){toned=true;p.Gain=g;return;}float far_=fabsf(logf(g/p.Gain));p.Gain*=powf(g/p.Gain,snap?.35f:far_>.7f?.2f:.08f);}
   // colour: steer white balance so our colours match the camera's own processed frame
   void wb(Par&p,const BYTE*nv,int st,bool snap){std::vector<float> a,b;for(int y=0;y<33;y++)for(int x=0;x<60;x++){float*g=grid[y][x];if(g[1]<2)continue;int X=x*32+16,Y=y*32+16;double yy=0,u=0,v=0;for(int j=-8;j<8;j+=4)for(int i=-8;i<8;i+=4){yy+=nv[(size_t)(Y+j)*st+X+i];const BYTE*q=nv+(size_t)st*H+(size_t)((Y+j)/2)*st+((X+i)&~1);u+=q[0];v+=q[1];}
       yy=(yy/16-16)/219;u=(u/16-128)/224;v=(v/16-128)/224;double R=yy+1.5748*v,G=yy-.1873*u-.4681*v,B=yy+1.8556*u;if(yy<.08||yy>.85||R<.03||B<.03||G<.03)continue;R=pow(R,2.2);G=pow(G,2.2);B=pow(B,2.2);

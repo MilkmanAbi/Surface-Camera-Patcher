@@ -10,11 +10,17 @@
 #pragma comment(lib, "bcrypt")
 #pragma comment(lib, "shell32")
 extern HWND g_msgWnd; struct UpdMsg { int s; std::wstring ver, text; };
+#ifdef UPDATE_URL   // test builds only: a local server
+static const bool kSecure = false;
+#else
+#define UPDATE_URL L"https://api.github.com/repos/" APP_REPO L"/releases/latest"
+static const bool kSecure = true;
+#endif
 static std::atomic<bool> g_busy; static std::mutex g_m; static std::string g_url, g_sums, g_name;
 static void tell(int s, const std::wstring& v = L"", const std::wstring& t = L"") { PostMessageW(g_msgWnd, WM_APP_STATE, 1, (LPARAM) new UpdMsg{s, v, t}); }
 static bool get(const std::wstring& url, std::string& out, size_t cap) {
-    URL_COMPONENTS u{sizeof u}; wchar_t host[256], path[2048]; u.lpszHostName = host; u.dwHostNameLength = 256; u.lpszUrlPath = path; u.dwUrlPathLength = 2048; if (!WinHttpCrackUrl(url.c_str(), 0, 0, &u) || u.nScheme != INTERNET_SCHEME_HTTPS) return false; bool ok = false; out.clear();
-    HINTERNET s = WinHttpOpen(L"SurfaceCameraPatcher/" APP_VERSION, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0); if (s) WinHttpSetTimeouts(s, 10000, 10000, 15000, 30000); HINTERNET c = s ? WinHttpConnect(s, host, u.nPort, 0) : nullptr, r = c ? WinHttpOpenRequest(c, L"GET", path, nullptr, nullptr, nullptr, WINHTTP_FLAG_SECURE) : nullptr;
+    URL_COMPONENTS u{sizeof u}; wchar_t host[256], path[2048]; u.lpszHostName = host; u.dwHostNameLength = 256; u.lpszUrlPath = path; u.dwUrlPathLength = 2048; if (!WinHttpCrackUrl(url.c_str(), 0, 0, &u) || (kSecure && u.nScheme != INTERNET_SCHEME_HTTPS)) return false; bool ok = false; out.clear();
+    HINTERNET s = WinHttpOpen(L"SurfaceCameraPatcher/" APP_VERSION, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0); if (s) WinHttpSetTimeouts(s, 10000, 10000, 15000, 30000); HINTERNET c = s ? WinHttpConnect(s, host, u.nPort, 0) : nullptr, r = c ? WinHttpOpenRequest(c, L"GET", path, nullptr, nullptr, nullptr, kSecure ? WINHTTP_FLAG_SECURE : 0) : nullptr;
     if (r && WinHttpSendRequest(r, L"Accept: application/vnd.github+json, */*", (DWORD)-1, nullptr, 0, 0, 0) && WinHttpReceiveResponse(r, nullptr)) { DWORD code = 0, n = sizeof code; WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &code, &n, nullptr); if (code == 200) for (;;) { char b[16384]; DWORD k = 0; if (!WinHttpReadData(r, b, sizeof b, &k)) break; if (!k) { ok = true; break; } out.append(b, k); if (out.size() > cap) break; } else if (code == 404) out = "404"; }
     if (r) WinHttpCloseHandle(r); if (c) WinHttpCloseHandle(c); if (s) WinHttpCloseHandle(s); return ok;
 }
@@ -24,7 +30,7 @@ static std::wstring wide(const std::string& s) { return std::wstring(s.begin(), 
 void CheckUpdates(bool byUser) {
     if (g_busy.exchange(true)) return; if (byUser) tell(1);
     std::thread([byUser] {
-        std::string j; bool ok = get(L"https://api.github.com/repos/" APP_REPO L"/releases/latest", j, 4 << 20); std::string tag = ok ? field(j, "tag_name") : "", url, sums, name; std::wstring me = APP_VERSION;
+        std::string j; bool ok = get(UPDATE_URL, j, 4 << 20); std::string tag = ok ? field(j, "tag_name") : "", url, sums, name; std::wstring me = APP_VERSION;
         for (size_t p = 0; ok;) { size_t e = 0; std::string u = field(j, "browser_download_url", p, &e); if (u.empty()) break; p = e; std::string n = u.substr(u.rfind('/') + 1); if (n.size() > 4 && n.substr(n.size() - 4) == ".exe") { url = u; name = n; } if (n == "SHA256SUMS.txt") sums = u; }
         if (j == "404") { if (byUser) tell(2, L"", L"No releases have been published yet."); } else if (!ok || !number(tag)) { if (byUser) tell(5, L"", L"Could not reach GitHub."); }
         else if (number(tag) > number(std::string(me.begin(), me.end())) && !url.empty() && !sums.empty()) { { std::lock_guard<std::mutex> l(g_m); g_url = url; g_sums = sums; g_name = name; } tell(3, wide(tag)); } else if (byUser) tell(2, L"", L"You have the newest version."); g_busy = false;

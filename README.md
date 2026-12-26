@@ -21,7 +21,7 @@ app as a camera called **Surface Camera**.
 ## Install
 
 Download the installer from [Releases](https://github.com/MilkmanAbi/SurfaceLaptop8-Camera-Patcher/releases). It is not
-signed, so Windows will warn about it. It checks your laptop first and changes nothing if the camera or its driver is not recognised.
+signed, so Windows will warn about it, and if Smart App Control is on, Windows may refuse to run it at all. It checks your laptop first and changes nothing if the camera or its driver is not recognised.
 
 Remove it in Settings > Apps. That puts the original camera setup back.
 

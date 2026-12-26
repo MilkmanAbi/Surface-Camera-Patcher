@@ -2,7 +2,12 @@
 #include <windows.h>
 #include <string>
 #include "engine.h"
-#define APP_VERSION L"0.1.0"
+#include "version.h"
+#define WIDE2(x) L##x
+#define WIDE(x) WIDE2(x)
+#ifndef APP_VERSION
+#define APP_VERSION WIDE(VER_STR)
+#endif
 #define APP_REPO L"MilkmanAbi/SurfaceLaptop8-Camera-Patcher"
 struct Options { int hide = 1, vcam = 1, updates = 1; };
 struct AppState {

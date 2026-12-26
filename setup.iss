@@ -1,5 +1,5 @@
 ; Surface Camera Patcher installer (Inno Setup 6). Build with build.bat first, then: ISCC setup.iss
-#define AppVer "0.1.0"
+#define AppVer GetStringFileInfo("build\SurfaceCameraPatcher.exe", "ProductVersion")
 [Setup]
 AppId={{5D0C2E7A-93B4-4F1D-8E66-2C7A1B9F4E08}
 AppName=Surface Camera Patcher
@@ -41,15 +41,19 @@ Name: "{commondesktop}\Surface Camera Patcher"; Filename: "{app}\SurfaceCameraPa
 
 [Run]
 ; as the signed-in user, never as administrator
-Filename: "{app}\SurfaceCameraPatcher.exe"; Parameters: "/autostart"; Flags: runasoriginaluser waituntilterminated; Tasks: autostart
-Filename: "{app}\SurfaceCameraPatcher.exe"; Description: "Open Surface Camera Patcher"; Flags: runasoriginaluser postinstall nowait skipifsilent
-Filename: "{app}\SurfaceCameraPatcher.exe"; Parameters: "/tray"; Flags: runasoriginaluser nowait; Check: WizardSilent
-
-[UninstallDelete]
-Type: filesandordirs; Name: "{app}\camera"
-Type: dirifempty; Name: "{app}"
+Filename: "{app}\SurfaceCameraPatcher.exe"; Parameters: "/autostart"; Flags: runasoriginaluser waituntilterminated; Tasks: autostart; Check: Worked
+Filename: "{app}\SurfaceCameraPatcher.exe"; Description: "Open Surface Camera Patcher"; Flags: runasoriginaluser postinstall nowait skipifsilent; Check: Worked
+Filename: "{app}\SurfaceCameraPatcher.exe"; Parameters: "/tray"; Flags: runasoriginaluser nowait; Check: Worked and WizardSilent
 
 [Code]
+var
+  Ready: Boolean;
+
+function Worked(): Boolean;
+begin
+  Result := Ready;
+end;
+
 function RunApp(Exe, Args: String; var Text: String): Boolean;
 var
   Code: Integer;
@@ -103,8 +107,10 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   Why: String;
 begin
-  if (CurStep = ssPostInstall) and not RunApp(ExpandConstant('{app}\SurfaceCameraPatcher.exe'), '/setup', Why) then begin
-    SuppressibleMsgBox('The camera was left as it was.' + #13#10#13#10 + Why, mbError, MB_OK, IDOK);
+  if CurStep = ssPostInstall then begin
+    Ready := RunApp(ExpandConstant('{app}\SurfaceCameraPatcher.exe'), '/setup', Why);
+    if not Ready then
+      SuppressibleMsgBox('The camera was left as it was.' + #13#10#13#10 + Why, mbError, MB_OK, IDOK);
   end;
 end;
 
@@ -119,9 +125,12 @@ var
   Why: String;
   Code: Integer;
 begin
+  if Step = usPostUninstall then RemoveDir(ExpandConstant('{app}'));
   if Step = usUninstall then begin
-    if not RunApp(ExpandConstant('{app}\SurfaceCameraPatcher.exe'), '/remove', Why) then
-      SuppressibleMsgBox('Part of the camera could not be put back: ' + Why, mbError, MB_OK, IDOK);
+    if RunApp(ExpandConstant('{app}\SurfaceCameraPatcher.exe'), '/remove', Why) then
+      DelTree(ExpandConstant('{app}\camera'), True, True, True)
+    else   // Windows may still use the copy in there, so leave it
+      SuppressibleMsgBox('The original camera setup could not be put back: ' + Why + #13#10#13#10 + 'The files the camera needs were kept, so it still works. Install the app again and then remove it to retry.', mbError, MB_OK, IDOK);
     Exec(ExpandConstant('{sys}\net.exe'), 'stop FrameServer /y', '', SW_HIDE, ewWaitUntilTerminated, Code);
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'SurfaceCameraPatcher');
     RegDeleteKeyIncludingSubkeys(HKCU, 'Software\SurfaceCameraPatcher');

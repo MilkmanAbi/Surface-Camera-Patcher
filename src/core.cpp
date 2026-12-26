@@ -76,10 +76,13 @@ bool PatchPlugin(std::wstring& why) {
         if (!ok || !MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) { DeleteFileW(tmp.c_str()); why = L"The patched copy could not be saved."; return false; }
     }
     if (!PluginIsPatched(dst)) { why = L"The patched copy did not pass its check. Nothing was switched on."; return false; }
+    RegSetKeyValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\SurfaceCameraPatcher", L"OriginalPlugin", REG_SZ, src.c_str(), (DWORD)(src.size() + 1) * 2);
     if (!point(dst)) { why = L"Windows did not accept the patched copy."; return false; } return true;
 }
 bool RestorePlugin(std::wstring& why) {
-    auto s = StockPlugin(); if (s.empty()) { why = L"The original camera plug-in was not found."; return false; } if (same(ActivePlugin(), s)) return true;
+    auto s = StockPlugin(); if (s.empty()) {   // no camera device right now: use the path noted when patching, if that file is still an original
+        wchar_t p[1024]{}; DWORD n = sizeof p; std::vector<BYTE> b; if (!RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\SurfaceCameraPatcher", L"OriginalPlugin", RRF_RT_REG_SZ, nullptr, p, &n) && readAll(p, b) && inspect(b) == 1) s = p; }
+    if (s.empty()) { why = L"The original camera plug-in was not found."; return false; } if (same(ActivePlugin(), s)) return true;
     if (!point(s)) { why = L"The original camera plug-in could not be put back."; return false; } stopCameraService(); return true;
 }
 bool CameraHidden() { DEVINST d = node(); DWORD v = 0; ULONG n = sizeof v; DEVPROPTYPE t = 0; return d && !CM_Get_DevNode_PropertyW(d, &kSession, &t, (BYTE*)&v, &n, 0) && t == DEVPROP_TYPE_UINT32 && v == 0; }
