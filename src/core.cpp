@@ -40,6 +40,8 @@ void UnhideThroughService() {
     auto wait = [&](DWORD w) { for (int i = 0; i < 100; i++) { if (QueryServiceStatus(s, &st) && st.dwCurrentState == w) return; Sleep(100); } };
     if (s) { if (QueryServiceStatus(s, &st) && st.dwCurrentState == SERVICE_STOPPED) { StartServiceW(s, 0, nullptr); wait(SERVICE_RUNNING); } ControlService(s, SERVICE_CONTROL_STOP, &st); wait(SERVICE_STOPPED); CloseServiceHandle(s); } if (m) CloseServiceHandle(m); for (int i = 0; i < 20 && CameraDevice().empty(); i++) Sleep(100);
 }
+// Surface Laptop 8s come with one of two cameras. The raw format here is that of the 2 megapixel OmniVision OV02C10; the 12 megapixel Sony IMX681 differs.
+bool SensorSupported() { ULONG n = 0; if (CM_Get_Device_ID_List_SizeW(&n, L"ACPI", CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT)) return false; std::vector<wchar_t> b(n + 1); if (CM_Get_Device_ID_ListW(L"ACPI", b.data(), n, CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT)) return false; for (wchar_t* s = b.data(); *s; s += wcslen(s) + 1) if (wcsstr(s, L"VEN_OVTI&DEV_02C1") || wcsstr(s, L"OVTI02C1")) return true; return false; }
 bool DriverSupported() { std::vector<BYTE> b; auto s = StockPlugin(); return !s.empty() && readAll(s, b) && inspect(b) == 1; }
 static DEVINST node() { auto d = CameraDevice(); DEVINST n = 0; return !d.empty() && CM_Locate_DevNodeW(&n, &d[0], CM_LOCATE_DEVNODE_NORMAL) == CR_SUCCESS ? n : 0; }
 std::wstring StockPlugin() {

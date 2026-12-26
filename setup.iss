@@ -32,6 +32,7 @@ Name: desktopicon; Description: "Put a shortcut on the desktop"; Flags: unchecke
 [Files]
 Source: "build\SurfaceCameraPatcher.exe"; DestName: "check.exe"; Flags: dontcopy
 Source: "build\SurfaceCameraPatcher.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "assets\LICENSE-lucide.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "build\vcam.dll"; DestDir: "{app}"; Flags: ignoreversion
 ; last file: the [Run] entries come before ssPostInstall, so our own setup has to happen here
 Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: SetUpCamera

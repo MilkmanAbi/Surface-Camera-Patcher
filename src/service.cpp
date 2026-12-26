@@ -2,12 +2,31 @@
 // crashes the normal camera comes back by itself.
 #include "core.h"
 #include <sddl.h>
+#include <userenv.h>
+#include <wtsapi32.h>
 #include <atomic>
 #include <mutex>
 #include <thread>
 static SERVICE_STATUS_HANDLE g_h; static SERVICE_STATUS g_s{SERVICE_WIN32_OWN_PROCESS}; static HANDLE g_stop; static std::mutex g_m; static int g_want; static ULONGLONG g_left;
-static void state(DWORD s) { g_s.dwCurrentState = s; g_s.dwControlsAccepted = s == SERVICE_RUNNING ? SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN | SERVICE_ACCEPT_PRESHUTDOWN : 0; g_s.dwWaitHint = 5000; SetServiceStatus(g_h, &g_s); }
-static DWORD WINAPI control(DWORD c, DWORD, void*, void*) { if (c == SERVICE_CONTROL_STOP || c == SERVICE_CONTROL_SHUTDOWN || c == SERVICE_CONTROL_PRESHUTDOWN) { state(SERVICE_STOP_PENDING); SetEvent(g_stop); } return NO_ERROR; }
+static void state(DWORD s) { g_s.dwCurrentState = s; g_s.dwControlsAccepted = s == SERVICE_RUNNING ? SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN | SERVICE_ACCEPT_PRESHUTDOWN | SERVICE_ACCEPT_SESSIONCHANGE : 0; g_s.dwWaitHint = 5000; SetServiceStatus(g_h, &g_s); }
+// Windows holds back normal startup programs for many seconds after sign-in, so the service starts the app itself, as the
+// signed-in user. Only if the user has "Start when I sign in" on, and always our own exe, never a path from the user's settings.
+static bool wantsStart(HANDLE user) {
+    if (!ImpersonateLoggedOnUser(user)) return false; HKEY cu = nullptr; bool on = false; if (!RegOpenCurrentUser(KEY_READ, &cu)) {
+        on = !RegGetValueW(cu, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", SVC_NAME, RRF_RT_REG_SZ, nullptr, nullptr, nullptr); BYTE b[12]{}; DWORD n = sizeof b;   // the switch in Task Manager counts too
+        if (!RegGetValueW(cu, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run", SVC_NAME, RRF_RT_REG_BINARY, nullptr, b, &n) && (b[0] & 1)) on = false; RegCloseKey(cu); }
+    RevertToSelf(); return on;
+}
+static void startApp(DWORD session) {
+    HANDLE t = nullptr; if (!WTSQueryUserToken(session, &t)) return; for (int i = 0; i < 20 && !wantsStart(t); i++) if (i == 19 || WaitForSingleObject(g_stop, 250) == WAIT_OBJECT_0) { CloseHandle(t); return; }   // settings can load a moment late
+    std::wstring exe = AppDir() + L"\\SurfaceCameraPatcher.exe", c = L"\"" + exe + L"\" /tray"; void* env = nullptr; CreateEnvironmentBlock(&env, t, FALSE); STARTUPINFOW si{sizeof si}; si.lpDesktop = (LPWSTR)L"winsta0\\default"; PROCESS_INFORMATION pi{};
+    if (CreateProcessAsUserW(t, exe.c_str(), &c[0], nullptr, nullptr, FALSE, HIGH_PRIORITY_CLASS | (env ? CREATE_UNICODE_ENVIRONMENT : 0), env, AppDir().c_str(), &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); } if (env) DestroyEnvironmentBlock(env); CloseHandle(t);
+}
+static void startIfJustSignedIn() {   // the service itself may start after the user got in
+    DWORD id = WTSGetActiveConsoleSessionId(), n = 0; WTSINFOW* w = nullptr; if (id == 0xFFFFFFFF || !WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, id, WTSSessionInfo, (LPWSTR*)&w, &n)) return;
+    bool fresh = w->LogonTime.QuadPart && w->CurrentTime.QuadPart - w->LogonTime.QuadPart < 120 * 10000000LL; WTSFreeMemory(w); if (fresh) std::thread(startApp, id).detach();
+}
+static DWORD WINAPI control(DWORD c, DWORD type, void* data, void*) { if (c == SERVICE_CONTROL_SESSIONCHANGE && type == WTS_SESSION_LOGON) std::thread(startApp, ((WTSSESSION_NOTIFICATION*)data)->dwSessionId).detach(); if (c == SERVICE_CONTROL_STOP || c == SERVICE_CONTROL_SHUTDOWN || c == SERVICE_CONTROL_PRESHUTDOWN) { state(SERVICE_STOP_PENDING); SetEvent(g_stop); } return NO_ERROR; }
 static void want(int d) { std::lock_guard<std::mutex> l(g_m); g_want += d; if (g_want > 0) HideCamera(true); else HideCamera(false); }
 static bool io(HANDLE p, void* b, DWORD n, bool wr, HANDLE ev) {   // finishes early when the service stops
     OVERLAPPED o{}; o.hEvent = ev; ResetEvent(ev); DWORD d = 0; BOOL r = wr ? WriteFile(p, b, n, nullptr, &o) : ReadFile(p, b, n, nullptr, &o); if (!r && GetLastError() != ERROR_IO_PENDING) return false;
@@ -30,7 +49,7 @@ static void WINAPI entry(DWORD, wchar_t**) {
     g_stop = CreateEventW(nullptr, TRUE, FALSE, nullptr); g_h = RegisterServiceCtrlHandlerExW(SVC_NAME, control, nullptr); state(SERVICE_START_PENDING); HideCamera(false);
     // after a driver update Windows points back at the stock plug-in: patch the new one, or leave it alone if it is not recognised
     std::wstring why; if (PluginState() != Plug::Ours) PatchPlugin(why);
-    SECURITY_ATTRIBUTES sa{sizeof sa}; ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)", SDDL_REVISION_1, &sa.lpSecurityDescriptor, nullptr); state(SERVICE_RUNNING); bool first = true; HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    SECURITY_ATTRIBUTES sa{sizeof sa}; ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)", SDDL_REVISION_1, &sa.lpSecurityDescriptor, nullptr); state(SERVICE_RUNNING); startIfJustSignedIn(); bool first = true; HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     for (;;) {
         HANDLE p = CreateNamedPipeW(SVC_PIPE, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | (first ? FILE_FLAG_FIRST_PIPE_INSTANCE : 0), PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_REJECT_REMOTE_CLIENTS, 8, 64, 64, 0, &sa); first = false;
         if (p == INVALID_HANDLE_VALUE) { if (WaitForSingleObject(g_stop, 2000) == WAIT_OBJECT_0) break; continue; }

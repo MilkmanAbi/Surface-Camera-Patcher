@@ -17,6 +17,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     if (a == L"/status") { wchar_t b[200]; swprintf_s(b, L"camera %ls, plug-in %lu, hidden %d, stock %ls", CameraDevice().c_str(), (DWORD)PluginState(), CameraHidden(), StockPlugin().empty() ? L"missing" : L"found"); return report(false, b, log); }
     if (a == L"/check") {   // before installing. Hidden means an earlier version is running, and that one passed this check
         if (CameraHiddenFromHere()) return report(true, L"", log); if (StockPlugin().empty()) return report(false, L"This laptop does not have the supported Surface camera.", log);
+        if (!SensorSupported()) return report(false, L"This Surface has a different camera sensor (probably the 12 megapixel Sony one), which is not supported yet.", log);
         return report(DriverSupported(), L"This version of the camera driver is not supported yet.", log);
     }
     if (a == L"/setup") { UnhideThroughService(); bool ok = PatchPlugin(why) && (registerCamera(true) || (why = L"The virtual camera could not be registered.", false)) && ServiceInstall(why); if (!ok) { std::wstring w; ServiceRemove(w); HideCamera(false); RestorePlugin(w); registerCamera(false); } return report(ok, why, log); }

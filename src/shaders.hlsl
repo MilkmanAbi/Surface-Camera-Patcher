@@ -70,17 +70,27 @@ float3 dev(float3 c){c*=float3(WbR,1,WbB)/959;c=min(c,min(1,min(WbR,WbB))); // a
  o=max(o*Gain,0);float l=max(max(o.r,o.g),o.b);float w=clamp(Gain,.7,3);o*=(1+l/(w*w))/(1+l); // sensor maximum lands on white
  o=pow(saturate(o),1/2.2);o=lerp(o,o*o*(3-2*o),Contrast);return saturate(lerp(dot(o,float3(.2126,.7152,.0722)),o,Sat));} // soft highlights, then contrast
 // where there is too little light to know the colour, fade towards grey instead of inventing blotches
-float3 calm(bool r,int2 q){float3 c=cam(r,q);if(r)return c;int2 p=q>>1;float l=0,n=0;[unroll]for(int y=-2;y<=2;y++)[unroll]for(int x=-2;x<=2;x++){l+=dot(B[cl(p+int2(x,y))],.25);n+=1/max(N[cl(p+int2(x,y)*2)],1);}
+float4 calm(bool r,int2 q){float3 c=cam(r,q);if(r)return float4(c,0);int2 p=q>>1;float l=0,n=0;[unroll]for(int y=-2;y<=2;y++)[unroll]for(int x=-2;x<=2;x++){l+=dot(B[cl(p+int2(x,y))],.25);n+=1/max(N[cl(p+int2(x,y)*2)],1);}
  l=max(l/25,0);n/=25;float sat=l*l/(l*l+Calm*(Rd*Rd+K*l)*n+1e-4);
  // same for brightness: a lone dark dot below the noise level is pulled to its surroundings
- float keep=l*l/(l*l+Speck*(Rd*Rd+K*l)*n+1e-4);c+=(l-dot(c,float3(.25,.5,.25)))*(1-keep);float3 g=float3(1/WbR,1,1/WbB)*dot(c*float3(WbR,1,WbB),float3(.25,.6,.15));return lerp(g,c,sat);}
-[numthreads(8,8,1)] void main(uint3 i:SV_DispatchThreadID){Out[i.xy]=float4(dev(calm(ShowRaw>0,int2(i.xy))),1);}
+ float keep=l*l/(l*l+Speck*(Rd*Rd+K*l)*n+1e-4);c+=(l-dot(c,float3(.25,.5,.25)))*(1-keep);float3 g=float3(1/WbR,1,1/WbB)*dot(c*float3(WbR,1,WbB),float3(.25,.6,.15));float s2=l*l/(l*l+60*(Rd*Rd+K*l)*n+1e-4);return float4(lerp(g,c,sat),s2);} // a: how far above the noise this spot is
+[numthreads(8,8,1)] void main(uint3 i:SV_DispatchThreadID){float4 c=calm(ShowRaw>0,int2(i.xy));Out[i.xy]=float4(dev(c.rgb),c.a);}
 #endif
 #ifdef FINISH
 // sharpen, flip, scale and convert to the video format apps expect (NV12, BT.709, limited range)
 Texture2D<float4> I:register(t0); RWTexture2D<float> Y:register(u0); RWTexture2D<float2> C:register(u1); cbuffer Q:register(b1){ float2 Size,Pq; };
-float3 at(float2 u){return I.SampleLevel(Lin,u,0).rgb;}
-float3 pix(float2 u){if(Flip>0)u.x=1-u.x;float3 c=at(u);if(Sharp>0){float2 d=float2(1/1920.,1/1080.);float3 b=(at(u+float2(d.x,0))+at(u-float2(d.x,0))+at(u+float2(0,d.y))+at(u-float2(0,d.y)))*.25;float e=dot(c-b,float3(.2126,.7152,.0722));c=saturate(c+clamp(e*Sharp*2,-.12,.12));}return c;}
+static const float3 LU=float3(.2126,.7152,.0722);
+float4 at(float2 u){return I.SampleLevel(Lin,u,0);}
+// Catmull-Rom in 9 linear taps, kept inside the range of the nearest pixels so edges get no halos. Only for enlarging.
+float3 cubic(float2 u){float2 sz=float2(1920,1080),p=u*sz,c=floor(p-.5)+.5,f=p-c,w0=f*(-.5+f*(1-.5*f)),w1=1+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2-1.5*f)),w3=f*f*(-.5+.5*f),w12=w1+w2;float2 a=(c-1)/sz,b=(c+w2/w12)/sz,d=(c+2)/sz;
+ float3 r=(at(float2(a.x,a.y)).rgb*w0.x+at(float2(b.x,a.y)).rgb*w12.x+at(float2(d.x,a.y)).rgb*w3.x)*w0.y+(at(float2(a.x,b.y)).rgb*w0.x+at(b).rgb*w12.x+at(float2(d.x,b.y)).rgb*w3.x)*w12.y+(at(float2(a.x,d.y)).rgb*w0.x+at(float2(b.x,d.y)).rgb*w12.x+at(float2(d.x,d.y)).rgb*w3.x)*w3.y;
+ int2 q=int2(c-.5);float3 lo=1,hi=0;[unroll]for(int y=0;y<2;y++)[unroll]for(int x=0;x<2;x++){float3 v=I[clamp(q+int2(x,y),0,int2(1919,1079))].rgb;lo=min(lo,v);hi=max(hi,v);}return clamp(r,lo,hi);}
+float3 pix(float2 u){if(Flip>0)u.x=1-u.x;float4 o=at(u);float3 c=Size.x>1920?cubic(u):o.rgb;if(Sharp>0){
+  // undo a little lens blur in brightness only: difference to a small and a wider blur, less where noise is near, and hardly past the neighbours.
+  // n has no one-pixel checker pattern in it, so that is not sharpened along
+  float2 d=float2(1/1920.,1/1080.);float y0=dot(c,LU),lo=y0,hi=y0,n=0,f=0;[unroll]for(int y=-1;y<=1;y++)[unroll]for(int x=-1;x<=1;x++)if(x||y){float v=dot(at(u+float2(x,y)*d).rgb,LU);lo=min(lo,v);hi=max(hi,v);n+=v*((x&&y)?.0625:.125);}
+  n+=y0*.25;f=(dot(at(u+float2(2,0)*d).rgb,LU)+dot(at(u-float2(2,0)*d).rgb,LU)+dot(at(u+float2(0,2)*d).rgb,LU)+dot(at(u-float2(0,2)*d).rgb,LU))*.25;
+  float r=hi-lo,e=((n-f)*3.4+(y0-n)*.5*o.a)*Sharp*o.a,t=clamp(y0+e,lo-r*.12,hi+r*.12);c=saturate(c+(t-y0));}return c;}
 [numthreads(8,8,1)] void main(uint3 i:SV_DispatchThreadID){float3 s=0;[unroll]for(int y=0;y<2;y++)[unroll]for(int x=0;x<2;x++){int2 p=i.xy*2+int2(x,y);float3 c=pix((p+.5)/Size);s+=c*.25;Y[p]=(16+219*dot(c,float3(.2126,.7152,.0722)))/255;}
  float l=dot(s,float3(.2126,.7152,.0722));C[i.xy]=(128+224*float2((s.b-l)/1.8556,(s.r-l)/1.5748))/255;}
 #endif

@@ -16,7 +16,7 @@
 #include <vector>
 using namespace Microsoft::WRL;
 #define R(x) do { HRESULT h_ = (x); if (FAILED(h_)) return h_; } while (0)
-static const struct { UINT32 w, h; } kSizes[] = {{1920, 1080}, {1280, 720}, {960, 540}, {640, 360}};
+static const struct { UINT32 w, h; } kSizes[] = {{1920, 1080}, {1280, 720}, {960, 540}, {640, 360}, {2560, 1440}};
 
 // The app's frames. Never trusts sizes found in shared memory beyond the fixed slot size.
 struct Feed {

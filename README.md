@@ -7,6 +7,8 @@ This app takes the picture straight from the sensor, cleans it up with its own d
 app as a camera called **Surface Camera**.
 
 > Early version. Tested on one laptop: Surface Laptop 8, Snapdragon X2, camera driver 702.31907.20.0, Windows 11 build 28000.
+> These laptops come with one of two cameras. Only the 2 megapixel one (OmniVision OV02C10) works for now. The installer says so if
+> yours has the 12 megapixel Sony IMX681, and changes nothing.
 
 ## What it does
 
@@ -36,6 +38,7 @@ Remove it in Settings > Apps. That puts the original camera setup back.
 
 ## Limits
 
+- The sensor has 1920x1080 real pixels. The 2560x1440 option is enlarged from that: no extra detail, but video apps often compress it less.
 - In a dark room the camera itself runs at about 17 frames a second with a long exposure, so fast movement blurs.
 - A driver update can change the plug-in. The service patches the new one if it recognises it, otherwise it leaves it alone.
 - Not made or supported by Microsoft or Qualcomm. Use it at your own risk.
@@ -44,3 +47,5 @@ Remove it in Settings > Apps. That puts the original camera setup back.
 
 Visual Studio with the ARM64 C++ tools and [Inno Setup 6](https://jrsoftware.org/isinfo.php): run `build.bat`, then
 `ISCC setup.iss`. `src/shaders.hlsl` is the denoiser, `src/cpu.inc` the processor version, `src/core.cpp` the patch and hiding.
+
+The icon is the camera from [Lucide](https://lucide.dev), ISC licence.
