@@ -18,6 +18,7 @@ a build that stalls on purpose, and there the fix below turns the light off ever
 1. If the reader doesn't stop within a second, the camera is shut down underneath it. In the stall test the sensor had lost
    power about two seconds after closing the window.
 2. If that call hangs too, after five seconds the service restarts the Windows camera service and the app restarts itself.
+   That takes about five seconds in total. An app that was using the camera loses the picture and has to open it again.
 3. Once nobody is watching, the app asks Windows whether the sensor still has power. If it does nine seconds later, same as step 2.
 4. If frames stop while you're watching, the camera is reopened after six seconds.
 5. The virtual camera lets go of the real one if an app keeps it open but stops asking for pictures for three seconds.

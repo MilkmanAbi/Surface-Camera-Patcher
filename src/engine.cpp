@@ -81,7 +81,7 @@ struct Cam {
 #endif
         while (!stop) {
 #ifdef TEST_STALL   // tests only: behave like a driver that stops answering
-            if (++seen_ > 30) Sleep(INFINITE);
+            if (++seen_ > 30 && !wcsstr(GetCommandLineW(), L"/restart")) Sleep(INFINITE);
 #endif
             DWORD i, f; LONGLONG ts; ComPtr<IMFSample> s; HRESULT h = r->ReadSample(0, 0, &i, &f, &ts, &s); if (FAILED(h) || (f & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_ENDOFSTREAM))) { err = FAILED(h) ? h : E_FAIL; cv.notify_all(); break; } if (!s) continue;
             if (isRaw) { ComPtr<IMFAttributes> q; UINT32 n = 0; if (FAILED(s->GetUnknown(META, IID_PPV_ARGS(&q))) || FAILED(q->GetBlobSize(RAWB, &n)) || n != (UINT32)RAWSZ || FAILED(q->GetBlob(RAWB, a.data(), n, &n))) continue; }

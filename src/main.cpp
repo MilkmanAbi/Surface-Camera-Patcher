@@ -30,6 +30,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     if (a == L"/remove") { UnhideThroughService(); bool ok = ServiceRemove(why); ok &= HideCamera(false) || CameraDevice().empty(); ok &= RestorePlugin(why); ok &= registerCamera(false); if (ok) RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\SurfaceCameraPatcher"); return report(ok, why, log); }
     if (a == L"/files" && c > 3) { Settings s; for (int i = 4; i + 1 < c; i += 2) { std::wstring k = v[i]; float x = (float)_wtof(v[i + 1]); if (k == L"denoiser") s.denoiser = (int)x; else if (k == L"cpu") s.cpu = (int)x; else if (k == L"preset") { int cp = s.cpu; s = Preset((int)x); s.cpu = cp; } else for (auto& q : kSliders) if (k == q.key) s.*q.v = x; } return EngineFiles(v[2], v[3], s); }   // tests
     if (a == L"/autostart") { SetAutostart(true); return 0; }
-    if (a == L"/restart") { if (HANDLE o = OpenMutexW(SYNCHRONIZE, FALSE, L"SurfaceCameraPatcher.App")) { WaitForSingleObject(o, 8000); CloseHandle(o); } return AppMain(inst, c < 3); }
+    if (a == L"/restart") { if (HANDLE o = c > 2 ? OpenProcess(SYNCHRONIZE, FALSE, _wtoi(v[2])) : nullptr) { WaitForSingleObject(o, 10000); CloseHandle(o); } return AppMain(inst, c < 4); }
     return AppMain(inst, a == L"/tray");
 }
