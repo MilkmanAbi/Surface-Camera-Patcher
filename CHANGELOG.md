@@ -2,6 +2,12 @@
 
 Versions follow [semver](https://semver.org).
 
+## 1.0.1
+
+- The repo is now called Surface-Camera-Patcher. The app looks for updates there. Nothing else changed.
+
+Only for the Snapdragon Surface Laptop 8 with the 2 MP camera. The installer checks.
+
 ## 1.0.0
 
 First release.

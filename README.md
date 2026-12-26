@@ -1,4 +1,4 @@
-# Surface Laptop 8 Camera Patcher
+# Surface Camera Patcher
 
 The Surface Laptop 8 (Snapdragon) has a decent camera and terrible processing. In a dim room it smears your face and
 leaves ghost fingers hanging in the air. This patches that out: it takes the raw picture off the sensor, denoises it
@@ -15,7 +15,7 @@ The installer checks and changes nothing if yours doesn't match.
 
 ## Install
 
-Get it from [Releases](https://github.com/MilkmanAbi/SurfaceLaptop8-Camera-Patcher/releases) and pick **Surface Camera**
+Get it from [Releases](https://github.com/MilkmanAbi/Surface-Camera-Patcher/releases) and pick **Surface Camera**
 in Teams, Zoom or whatever. It isn't signed, so Windows will complain. Smart App Control may block it completely.
 
 It sits in the tray and starts when you sign in. The camera is only on while something is using it. Open the window for
