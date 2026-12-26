@@ -31,7 +31,7 @@ void CheckUpdates(bool byUser) {
     if (g_busy.exchange(true)) return; if (byUser) tell(1);
     std::thread([byUser] {
         std::string j; bool ok = get(UPDATE_URL, j, 4 << 20); std::string tag = ok ? field(j, "tag_name") : "", url, sums, name; std::wstring me = APP_VERSION;
-        for (size_t p = 0; ok;) { size_t e = 0; std::string u = field(j, "browser_download_url", p, &e); if (u.empty()) break; p = e; std::string n = u.substr(u.rfind('/') + 1); if (n.size() > 4 && n.substr(n.size() - 4) == ".exe") { url = u; name = n; } if (n == "SHA256SUMS.txt") sums = u; }
+        for (size_t p = 0; ok;) { size_t e = 0; std::string u = field(j, "browser_download_url", p, &e); if (u.empty()) break; p = e; std::string n = u.substr(u.rfind('/') + 1); if (n.size() > 10 && n.substr(n.size() - 10) == "-arm64.exe") { url = u; name = n; } if (n == "SHA256SUMS.txt") sums = u; }
         if (j == "404") { if (byUser) tell(2, L"", L"No releases have been published yet."); } else if (!ok || !number(tag)) { if (byUser) tell(5, L"", L"Could not reach GitHub."); }
         else if (number(tag) > number(std::string(me.begin(), me.end())) && !url.empty() && !sums.empty()) { { std::lock_guard<std::mutex> l(g_m); g_url = url; g_sums = sums; g_name = name; } tell(3, wide(tag)); } else if (byUser) tell(2, L"", L"You have the newest version."); g_busy = false;
     }).detach();
