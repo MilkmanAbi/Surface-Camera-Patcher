@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <mutex>
 #include <thread>
+#include <ppl.h>
 using Microsoft::WRL::ComPtr; namespace fs = std::filesystem;
 struct Fail { HRESULT h; const char* what; };
 #define CK(x) do { HRESULT h_ = (x); if (FAILED(h_)) throw Fail{h_, #x}; } while (0)
@@ -27,10 +28,11 @@ struct Par { float K = 1.45f, Rd = 2.59f, Ratio = 1, Nmax = 24, Lo = 5.5f, Hi = 
 
 #include "gpu.inc"
 #include "stats.inc"
+#include "cpu.inc"
 
 static std::string shaderText() { HRSRC r = FindResourceW(nullptr, L"SHADERS", RT_RCDATA); return r ? std::string((const char*)LockResource(LoadResource(nullptr, r)), SizeofResource(nullptr, r)) : std::string(); }
 // settings -> shader numbers
-static void apply(Gpu& g, const Settings& s) {
+template <class G> static void apply(G& g, const Settings& s) {
     Par& p = g.p; int d = s.denoiser; p.Nmax = d == DN_SMOOTH ? 1 : s.frames; p.Lo = 5.5f / s.motion; p.Hi = 10 / s.motion; g.spatial = d != DN_AVERAGE; p.Spat = s.detail; p.ColS = s.colour; p.Calm = s.fade; p.Speck = s.speck; p.Grain = s.grain; p.Contrast = s.contrast; p.Sat = s.sat; p.Sharp = s.sharp; p.Flip = (float)s.flip;
 }
 static void measure(const Picture& o, Info& i) {
@@ -89,14 +91,14 @@ static std::wstring explain(const Fail& f) {
     if (f.h == (HRESULT)0xC00D3704 || f.h == HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION) || f.h == (HRESULT)0xC00D3EA3) return L"Another app is using the camera. Waiting for it to finish."; if (f.h == E_ACCESSDENIED) return L"Camera access is turned off in Windows Settings, under Privacy.";
     wchar_t b[200]; swprintf_s(b, L"The camera did not start (%S, %08lx). Trying again.", f.what, f.h); return b;
 }
-static void session(Sender& tx) {
-    Settings s; { std::lock_guard<std::mutex> l(g_m); s = g_set; } const int cpu = s.cpu; Gpu g; auto src = shaderText(); g.init(src, cpu != 0); Cam cam; cam.open(true); Stats st; std::vector<BYTE> raw, nv; int n = 0, fr = 0; double t0 = now(), lastSeen = t0, work = 0, lag = 0; float baseR = g.p.WbR, baseB = g.p.WbB; Info inf; inf.running = true; inf.haveRaw = cam.isRaw; int was = -1;
+template <class G> static void session(Sender& tx, G& g, const int cpu) {
+    Settings s; Cam cam; cam.open(true); Stats st; std::vector<BYTE> raw, nv; int n = 0, fr = 0; double t0 = now(), lastSeen = t0, work = 0, lag = 0; float baseR = g.p.WbR, baseB = g.p.WbB; Info inf; inf.running = true; inf.haveRaw = cam.isRaw; int was = -1;
     for (;;) {
         bool pv, vw; int cmp; UINT32 w, h; { std::lock_guard<std::mutex> l(g_m); if (g_quit || !(g_preview || g_viewer)) return; s = g_set; pv = g_preview; vw = g_viewer; cmp = g_cmp; w = g_viewer ? g_vw : W; h = g_viewer ? g_vh : H; } if (s.cpu != cpu) return; double when;
         if (!cam.get(raw, nv, when)) { if (FAILED(cam.err.load())) throw Fail{cam.err.load(), "stream"}; if (now() - lastSeen > 6) throw Fail{E_FAIL, "no pictures"}; continue; }
         lastSeen = now(); double a = now(); Picture o, c; int d = cam.isRaw ? s.denoiser : DN_SURFACE; apply(g, s); if (d != was) { g.p.First = 1; was = d; }
         if (cam.isRaw && (d != DN_SURFACE || cmp == CMP_RAW)) {
-            st.step(raw.data(), g.p, 64); g.p.WbR = baseR; g.p.WbB = baseB; if (s.autoWb) st.wb(g.p, nv.data(), W, n < 12); baseR = g.p.WbR; baseB = g.p.WbB; st.see(nv.data(), W); st.tone(g.p, s.bright, s.boost, n < 3); g.p.WbR *= powf(1.6f, s.warm * .6f + s.tint * .3f); g.p.WbB *= powf(1.6f, -s.warm * .6f + s.tint * .3f); g.frame(raw.data());
+            st.step(raw.data(), g.p, 64); g.p.WbR = baseR; g.p.WbB = baseB; if (s.autoWb) st.wb(g.p, nv.data(), W, n < 12); baseR = g.p.WbR; baseB = g.p.WbB; st.see(nv.data(), W); st.tone(g.p, s.bright, s.boost, n < 45); g.p.WbR *= powf(1.6f, s.warm * .6f + s.tint * .3f); g.p.WbB *= powf(1.6f, -s.warm * .6f + s.tint * .3f); g.frame(raw.data());
         }
         if (d == DN_SURFACE) scale(nv, o, w, h, s.flip != 0); else g.render(d == DN_OFF, o, w, h); if (vw) tx.put(o); else tx.drop();
         if (pv && cmp == CMP_RAW && cam.isRaw) g.render(true, c, w, h); if (pv && cmp == CMP_SURFACE) scale(nv, c, w, h, s.flip != 0);
@@ -108,7 +110,7 @@ static void session(Sender& tx) {
 static void loop() {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED); MFStartup(MF_VERSION); Sender tx;
     for (;;) {
-        { std::unique_lock<std::mutex> l(g_m); g_cv.wait(l, [] { return g_quit || g_preview || g_viewer; }); if (g_quit) break; } std::wstring err; try { session(tx); } catch (const Fail& f) { err = explain(f); }
+        { std::unique_lock<std::mutex> l(g_m); g_cv.wait(l, [] { return g_quit || g_preview || g_viewer; }); if (g_quit) break; } std::wstring err; try { bool cpu; { std::lock_guard<std::mutex> l(g_m); cpu = g_set.cpu != 0; } if (cpu) { auto g = std::make_unique<Cpu>(); session(tx, *g, 1); } else { Gpu g; g.init(shaderText(), false); session(tx, g, 0); } } catch (const Fail& f) { err = explain(f); }
         bool idle; { std::unique_lock<std::mutex> l(g_m); idle = !(g_preview || g_viewer); g_info.running = false; g_info.error = err; g_fresh = true; } PostMessageW(g_wnd, g_msg, 0, 0); if (idle) tx.drop();
         if (!err.empty()) { std::unique_lock<std::mutex> l(g_m); g_cv.wait_for(l, std::chrono::seconds(2), [] { return g_quit; }); }
     }
@@ -121,8 +123,11 @@ void EnginePreview(bool on, int c) { { std::lock_guard<std::mutex> l(g_m); g_pre
 void EngineViewer(bool on, UINT32 w, UINT32 h) { { std::lock_guard<std::mutex> l(g_m); g_viewer = on; if (on) { g_vw = w; g_vh = h; } } g_cv.notify_all(); }
 bool EngineLatest(Picture& m, Picture& c, Info& i) { std::lock_guard<std::mutex> l(g_m); i = g_info; if (!g_fresh) return false; g_fresh = false; std::swap(m, g_main); std::swap(c, g_cmpPic); return true; }
 
-int EngineFiles(const wchar_t* in, const wchar_t* out, const Settings& s) try {
-    std::vector<fs::path> L; for (auto& e : fs::directory_iterator(in)) if (e.path().extension() == L".raw") L.push_back(e.path()); std::sort(L.begin(), L.end()); fs::create_directories(out); Gpu g; g.init(shaderText(), s.cpu != 0); apply(g, s); Stats st; Picture o; double t = 0; int i = 0;
-    for (auto& f : L) { FILE* h = nullptr; std::vector<BYTE> r(RAWSZ); if (_wfopen_s(&h, f.c_str(), L"rb") || fread(r.data(), 1, RAWSZ, h) != (size_t)RAWSZ) return 1; fclose(h); double a = now(); st.step(r.data(), g.p, 64); st.tone(g.p, s.bright, s.boost, i == 0); g.frame(r.data()); g.render(s.denoiser == DN_OFF, o, W, H); if (i > 2) t += now() - a; wchar_t n[30]; swprintf_s(n, L"%03d.nv12", i++); if (_wfopen_s(&h, (fs::path(out) / n).c_str(), L"wb")) return 1; fwrite(o.nv12.data(), 1, o.nv12.size(), h); fclose(h); }
+template <class G> static int files(G& g, const wchar_t* in, const wchar_t* out, const Settings& s) {
+    std::vector<fs::path> L; for (auto& e : fs::directory_iterator(in)) if (e.path().extension() == L".raw") L.push_back(e.path()); std::sort(L.begin(), L.end()); fs::create_directories(out); apply(g, s); Stats st; Picture o; double t = 0; int i = 0;
+    for (auto& f : L) { FILE* h = nullptr; std::vector<BYTE> r(RAWSZ); if (_wfopen_s(&h, f.c_str(), L"rb") || fread(r.data(), 1, RAWSZ, h) != (size_t)RAWSZ) return 1; fclose(h); double a = now(); st.step(r.data(), g.p, 64); st.tone(g.p, s.bright, s.boost, true); g.frame(r.data()); g.render(s.denoiser == DN_OFF, o, W, H); if (i > 2) t += now() - a; wchar_t n[30]; swprintf_s(n, L"%03d.nv12", i++); if (_wfopen_s(&h, (fs::path(out) / n).c_str(), L"wb")) return 1; fwrite(o.nv12.data(), 1, o.nv12.size(), h); fclose(h); }
     FILE* h = nullptr; if (!_wfopen_s(&h, (fs::path(out) / L"time.txt").c_str(), L"w")) { fprintf(h, "%d frames, %.1f ms each, gain %.2f\n", i, 1000 * t / std::max(i - 3, 1), g.p.Gain); fclose(h); } return 0;
+}
+int EngineFiles(const wchar_t* in, const wchar_t* out, const Settings& s) try {
+    if (s.cpu) { auto g = std::make_unique<Cpu>(); return files(*g, in, out, s); } Gpu g; g.init(shaderText(), false); return files(g, in, out, s);
 } catch (const Fail& f) { FILE* h = nullptr; if (!_wfopen_s(&h, (fs::path(out) / L"time.txt").c_str(), L"w")) { fprintf(h, "FAILED %s %08lx\n", f.what, f.h); fclose(h); } return 1; }

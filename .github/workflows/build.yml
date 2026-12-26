@@ -1,0 +1,35 @@
+name: build
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  arm64:
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        shell: cmd
+        run: build.bat
+      - name: Refuses politely on a computer without the camera
+        shell: pwsh
+        run: |
+          $p = Start-Process build\SurfaceCameraPatcher.exe -ArgumentList '/check', "$env:RUNNER_TEMP\check.txt" -Wait -PassThru
+          if ($p.ExitCode -ne 1) { throw "expected 1, got $($p.ExitCode)" }
+          Get-Content "$env:RUNNER_TEMP\check.txt"
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            Invoke-WebRequest https://jrsoftware.org/download.php/is.exe -OutFile "$env:RUNNER_TEMP\is.exe"
+            Start-Process "$env:RUNNER_TEMP\is.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -Wait
+          }
+          & $iscc /Qp setup.iss
+          if ($LASTEXITCODE) { throw 'installer failed' }
+          Get-ChildItem dist\*.exe | ForEach-Object { "$((Get-FileHash $_).Hash.ToLower())  $($_.Name)" } | Out-File -Encoding ascii dist\SHA256SUMS.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-arm64
+          path: dist/*
+          if-no-files-found: error

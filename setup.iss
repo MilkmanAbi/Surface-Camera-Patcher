@@ -1,0 +1,129 @@
+; Surface Camera Patcher installer (Inno Setup 6). Build with build.bat first, then: ISCC setup.iss
+#define AppVer "0.1.0"
+[Setup]
+AppId={{5D0C2E7A-93B4-4F1D-8E66-2C7A1B9F4E08}
+AppName=Surface Camera Patcher
+AppVersion={#AppVer}
+AppVerName=Surface Camera Patcher {#AppVer}
+AppPublisher=MilkmanAbi
+AppPublisherURL=https://github.com/MilkmanAbi/SurfaceLaptop8-Camera-Patcher
+DefaultDirName={commonpf}\Surface Camera Patcher
+DisableDirPage=yes
+DisableProgramGroupPage=yes
+PrivilegesRequired=admin
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+MinVersion=10.0.22621
+OutputDir=dist
+OutputBaseFilename=SurfaceCameraPatcher-Setup-{#AppVer}-arm64
+SetupIconFile=src\app.ico
+UninstallDisplayIcon={app}\SurfaceCameraPatcher.exe
+Compression=lzma2/ultra64
+SolidCompression=yes
+WizardStyle=modern
+CloseApplications=no
+RestartApplications=no
+VersionInfoVersion={#AppVer}
+
+[Tasks]
+Name: autostart; Description: "Start when I sign in (recommended)"
+Name: desktopicon; Description: "Put a shortcut on the desktop"; Flags: unchecked
+
+[Files]
+Source: "build\SurfaceCameraPatcher.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "build\vcam.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "build\SurfaceCameraPatcher.exe"; DestName: "check.exe"; Flags: dontcopy
+
+[Icons]
+Name: "{commonprograms}\Surface Camera Patcher"; Filename: "{app}\SurfaceCameraPatcher.exe"
+Name: "{commondesktop}\Surface Camera Patcher"; Filename: "{app}\SurfaceCameraPatcher.exe"; Tasks: desktopicon
+
+[Run]
+; as the signed-in user, never as administrator
+Filename: "{app}\SurfaceCameraPatcher.exe"; Parameters: "/autostart"; Flags: runasoriginaluser waituntilterminated; Tasks: autostart
+Filename: "{app}\SurfaceCameraPatcher.exe"; Description: "Open Surface Camera Patcher"; Flags: runasoriginaluser postinstall nowait skipifsilent
+Filename: "{app}\SurfaceCameraPatcher.exe"; Parameters: "/tray"; Flags: runasoriginaluser nowait; Check: WizardSilent
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\camera"
+Type: dirifempty; Name: "{app}"
+
+[Code]
+function RunApp(Exe, Args: String; var Text: String): Boolean;
+var
+  Code: Integer;
+  Lines: TArrayOfString;
+  Log: String;
+begin
+  Log := ExpandConstant('{tmp}\result.txt');
+  DeleteFile(Log);
+  Result := Exec(Exe, Args + ' "' + Log + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+  Text := '';
+  if LoadStringsFromFile(Log, Lines) and (GetArrayLength(Lines) > 0) then Text := Lines[0];
+end;
+
+// ask the running app to close, and wait until it has
+procedure CloseApp();
+var
+  I: Integer;
+begin
+  if FindWindowByClassName('SurfaceCameraPatcherTray') = 0 then Exit;
+  PostMessage(FindWindowByClassName('SurfaceCameraPatcherTray'), $0010, 0, 0);
+  for I := 1 to 80 do begin
+    Sleep(100);
+    if FindWindowByClassName('SurfaceCameraPatcherTray') = 0 then Break;
+  end;
+  Sleep(1200);
+end;
+
+function InitializeSetup(): Boolean;
+var
+  Why: String;
+begin
+  ExtractTemporaryFile('check.exe');
+  Result := RunApp(ExpandConstant('{tmp}\check.exe'), '/check', Why);
+  if not Result then begin
+    if Why = '' then Why := 'This laptop could not be checked.';
+    SuppressibleMsgBox(Why + #13#10#13#10 + 'Nothing was installed.', mbCriticalError, MB_OK, IDOK);
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  CloseApp();
+  Exec(ExpandConstant('{sys}\net.exe'), 'stop SurfaceCameraPatcher', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\net.exe'), 'stop FrameServer /y', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Result := '';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Why: String;
+begin
+  if (CurStep = ssPostInstall) and not RunApp(ExpandConstant('{app}\SurfaceCameraPatcher.exe'), '/setup', Why) then begin
+    SuppressibleMsgBox('The camera was left as it was.' + #13#10#13#10 + Why, mbError, MB_OK, IDOK);
+  end;
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  CloseApp();
+  Result := True;
+end;
+
+procedure CurUninstallStepChanged(Step: TUninstallStep);
+var
+  Why: String;
+  Code: Integer;
+begin
+  if Step = usUninstall then begin
+    if not RunApp(ExpandConstant('{app}\SurfaceCameraPatcher.exe'), '/remove', Why) then
+      SuppressibleMsgBox('Part of the camera could not be put back: ' + Why, mbError, MB_OK, IDOK);
+    Exec(ExpandConstant('{sys}\net.exe'), 'stop FrameServer /y', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'SurfaceCameraPatcher');
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\SurfaceCameraPatcher');
+  end;
+end;
