@@ -20,7 +20,9 @@ The installer checks and changes nothing if yours doesn't match.
 ## Install
 
 Get it from [Releases](https://github.com/MilkmanAbi/Surface-Camera-Patcher/releases) and pick **Surface Camera**
-in Teams, Zoom or whatever. It isn't signed, so Windows will complain. Smart App Control may block it completely.
+in Teams, Zoom or whatever. It isn't signed, so Smart App Control blocks it, with no
+"Run anyway" button. You have to turn that off first, which means Windows stops blocking all unknown apps, and on some versions
+you can't turn it back on without resetting Windows. [The guide](https://milkmanabi.github.io/Surface-Camera-Patcher/docs/) shows how, with pictures.
 
 It sits in the tray and starts when you sign in. The camera is only on while something is using it. Open the window for
 the sliders.

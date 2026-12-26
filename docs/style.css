@@ -16,7 +16,6 @@ img { display: block; max-width: 100%; height: auto; margin: 12px 0 20px; border
 .steps > li { margin-bottom: 20px; padding-left: 4px; }
 .steps > li::marker { font-weight: 600; }
 .steps p { margin: 6px 0; }
-summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
 code { background: var(--box); padding: 1px 5px; border-radius: 4px; font: 14px Consolas, monospace; overflow-wrap: anywhere; }
 .table { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 15px; }
