@@ -6,14 +6,14 @@
 
 ![The app: camera picture on the left, sliders on the right](docs/img/app.png)
 
-The Surface Laptop 8 (Snapdragon) is a $2,500 laptop with a decent camera and horrible processing. In a dim room Microsoft's AI
+The Surface Laptop 8 (Snapdragon) is an S$2,500 laptop with a decent camera and horrible processing. In a dim room Microsoft's AI
 leaves ghost fingers hanging in the air, and Qualcomm's motion filter pastes chunks of old video over the new. It's bad enough to
-give you a headache. This patches that out: it takes the raw picture off the sensor, denoises it
+give you a headache, and Microsoft [bragged about that AI](https://techcommunity.microsoft.com/blog/surfaceitpro/from-optics-to-ai-diving-into-surface-camera-innovation/4559984). This patches that out: it takes the raw picture off the sensor, denoises it
 without the nonsense, and shows up as a camera called **Surface Camera** in your apps.
 
 ## Will it work on mine?
 
-Tested on exactly one laptop: 15 inch Surface Laptop 8, Snapdragon X2, camera driver 702.31907.20.0, Windows 11 build 28000.
+Tested on exactly one laptop: 15 inch Surface Laptop 8, Snapdragon X2 Elite, 16 GB, 512 GB, camera driver 702.31907.20.0, Windows 11 build 28000.
 
 - Needs the 2 MP camera (OmniVision OV02C10). Some units have a 12 MP Sony instead. That one isn't supported yet.
 - Not for Intel models.

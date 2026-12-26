@@ -1,8 +1,11 @@
 # Why the stock picture is so bad
 
-This is a $2,500 laptop. In a dim room its camera smears you so badly that watching yourself move gives you a headache.
+This is an S$2,500 laptop. In a dim room its camera smears you so badly that watching yourself move gives you a headache.
 Fingers turn see-through. Old hands hang in the air next to the real one. Skin looks like wet paint. That's not a faulty
 unit or a bad sensor. It's the software Microsoft and Qualcomm put on top, working the way they built it.
+
+For transparency, the laptop all of this was tested on: Surface Laptop 8 15 inch, Snapdragon X2 Elite, 16 GB memory, 512 GB
+storage, about S$2,500 in Singapore.
 
 The sensor is fine. We checked: in raw frames the noise in one frame has nothing to do with the noise in the next, so
 nothing has been blended before it leaves the sensor. Every smear is added afterwards, on purpose, by two filters
@@ -10,7 +13,7 @@ stacked on top of each other.
 
 ## What was promised
 
-Microsoft's [own post about this camera](https://techcommunity.microsoft.com/blog/surfaceitpro/from-optics-to-ai-diving-into-surface-camera-innovation/4559984) says:
+Microsoft didn't hide this denoiser away. It bragged about it. Its [own post about this camera](https://techcommunity.microsoft.com/blog/surfaceitpro/from-optics-to-ai-diving-into-surface-camera-innovation/4559984) says:
 
 > AI Noise Reduction (AINR) cleans the noise in the video while preserving the details.
 
@@ -81,7 +84,7 @@ restarts. The key doesn't exist by default and we found no Windows documentation
 | `EnableEva` = 0 | supposed to turn off motion tracking. Crashed our test program. Leave it |
 
 So the fix was already in the driver, as an off switch. Both companies had it. It isn't in Settings, and we found nothing that
-tells owners it exists. Qualcomm does document the MCTF switch, for its Linux developer boards. If you paid $2,500 for the laptop, you get to
+tells owners it exists. Qualcomm does document the MCTF switch, for its Linux developer boards. If you paid S$2,500 for the laptop, you get to
 find it with a disassembler.
 
 ## The official switch is half a switch
