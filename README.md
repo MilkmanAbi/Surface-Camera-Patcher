@@ -2,11 +2,15 @@
 
 > Microslop and Qualcon won't fix their camera drivers and it's horrid AI processing mess. Best we have is hacky solutions for now that MS won't even expose in Windows Settings.
 
+> Why is it that the open source community needs to patch their own hardware for an experience large companies promise but fail to deliver? Why is it that they brag about technical accomplishments while the product underdelivers?
+
 > This behaviour just shouldn't be tolerated on machines this expensive. Read up here [Technical breakdown, issues and MS's bragging](https://milkmanabi.github.io/Surface-Camera-Patcher/docs/technical.html) 
 
 **[Easy install guide, with pictures](https://milkmanabi.github.io/Surface-Camera-Patcher/docs/)**
 
 ![The app: camera picture on the left, sliders on the right](docs/img/app.png)
+
+> Currently only tested on Surface Laptop 8, SnapDragon, expendable down to Surface Laptop 7 and Surface Pro with SnapDragon chips in theory - I have yet to test.
 
 The Surface Laptop 8 (Snapdragon) is an S$2,500 laptop with a decent camera and horrible processing. In a dim room Microsoft's AI
 leaves ghost fingers hanging in the air, and Qualcomm's motion filter pastes chunks of old video over the new. It's bad enough to
