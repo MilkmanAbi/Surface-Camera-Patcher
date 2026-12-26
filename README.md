@@ -1,51 +1,61 @@
 # Surface Laptop 8 Camera Patcher
 
-The camera in the Surface Laptop 8 (Snapdragon) is good. The processing on top of it is not: in a dim room it smears,
-copies pieces of your hand around and paints over detail.
+The Surface Laptop 8 (Snapdragon) has a decent camera and terrible processing. In a dim room it smears your face and
+leaves ghost fingers hanging in the air. This patches that out: it takes the raw picture off the sensor, denoises it
+without the nonsense, and shows up as a camera called **Surface Camera** in your apps.
 
-This app takes the picture straight from the sensor, cleans it up with its own denoiser, and offers the result to every
-app as a camera called **Surface Camera**.
+## Will it work on mine?
 
-> Early version. Tested on one laptop: Surface Laptop 8, Snapdragon X2, camera driver 702.31907.20.0, Windows 11 build 28000.
-> These laptops come with one of two cameras. Only the 2 megapixel one (OmniVision OV02C10) works for now. The installer says so if
-> yours has the 12 megapixel Sony IMX681, and changes nothing.
+Tested on exactly one laptop: 15 inch Surface Laptop 8, Snapdragon X2, camera driver 702.31907.20.0, Windows 11 build 28000.
 
-## What it does
+- Needs the 2 MP camera (OmniVision OV02C10). Some units have a 12 MP Sony instead. That one isn't supported yet.
+- Not for Intel models.
 
-- Reads the raw sensor data and denoises it without guessing where things moved, so nothing gets smeared or copied.
-- Shows up as a normal camera in Teams, Zoom, browsers, OBS and Windows Camera.
-- Hides the built-in camera while it is running. If the app closes or crashes, the built-in camera comes back.
-- Turns the camera on only while an app, or its own window, is showing the picture.
-- Lets you adjust everything: brightness, boost in the dark, contrast, colour, sharpness, white balance, how many frames
-  are averaged, how sensitive it is to motion, smoothing, grain. Compare live with the raw sensor or with Surface's own picture.
-- Runs on the graphics chip or on the processor.
+The installer checks and changes nothing if yours doesn't match.
 
 ## Install
 
-Download the installer from [Releases](https://github.com/MilkmanAbi/SurfaceLaptop8-Camera-Patcher/releases). It is not
-signed, so Windows will warn about it, and if Smart App Control is on, Windows may refuse to run it at all. It checks your laptop first and changes nothing if the camera or its driver is not recognised.
+Get it from [Releases](https://github.com/MilkmanAbi/SurfaceLaptop8-Camera-Patcher/releases) and pick **Surface Camera**
+in Teams, Zoom or whatever. It isn't signed, so Windows will complain. Smart App Control may block it completely.
 
-Remove it in Settings > Apps. That puts the original camera setup back.
+It sits in the tray and starts when you sign in. The camera is only on while something is using it. Open the window for
+the sliders.
 
-## How it works
+To get rid of it, uninstall it in Settings > Apps. The original camera setup is put back.
 
-- Qualcomm's camera plug-in has an unused option that hands over raw frames. It crashes, because it copies more bytes than
-  the frame has. The app makes a copy of *your own* plug-in file, corrects that one number (8 bytes) and tells Windows to use the
-  copy. The original file is never changed, and no Qualcomm code is included here.
-- A small Windows service hides the real camera by tagging it as belonging to another session, and only while the app is connected.
-- The picture is averaged over time where the sensor's own measured noise says nothing moved, and smoothed inside the frame elsewhere.
-- No drivers, no test mode, and Secure Boot stays on.
+## What it changes
 
-## Limits
+- Makes a patched copy of your own Qualcomm camera plug-in (8 bytes differ) and points Windows at the copy. The original
+  file isn't touched, and none of Qualcomm's code is in this repo.
+- Installs a small service that hides the built-in camera while the app runs. If the app dies, the normal camera comes back.
+- No kernel driver, no test mode, Secure Boot stays on.
 
-- The sensor has 1920x1080 real pixels. The 2560x1440 option is enlarged from that: no extra detail, but video apps often compress it less.
-- In a dark room the camera itself runs at about 17 frames a second with a long exposure, so fast movement blurs.
-- A driver update can change the plug-in. The service patches the new one if it recognises it, otherwise it leaves it alone.
-- Not made or supported by Microsoft or Qualcomm. Use it at your own risk.
+## Known limits
+
+- 1080p is all the sensor has. The 1440p option is just enlarged.
+- In the dark the camera runs at about 17 fps, so fast movement blurs.
+- One app at a time, same as the normal camera.
+- A driver update can break it. If the service doesn't recognise the new driver, it leaves it alone and you get the normal camera.
+
+Camera light stuck on, or something else odd? Open an issue and attach `%LOCALAPPDATA%\SurfaceCameraPatcher\log.txt`. It
+has start and stop times only, no pictures.
+
+Use it at your own risk. Nothing to do with Microsoft or Qualcomm.
+
+## How any of this works
+
+[docs](docs/README.md) has the whole story, including everything Windows, Surface and Qualcomm did to make it harder than it needed to be.
 
 ## Build
 
-Visual Studio with the ARM64 C++ tools and [Inno Setup 6](https://jrsoftware.org/isinfo.php): run `build.bat`, then
-`ISCC setup.iss`. `src/shaders.hlsl` is the denoiser, `src/cpu.inc` the processor version, `src/core.cpp` the patch and hiding.
+Visual Studio with the C++ tools, and [Inno Setup 6](https://jrsoftware.org/isinfo.php).
 
-The icon is the camera from [Lucide](https://lucide.dev), ISC licence.
+```
+build.bat
+ISCC setup.iss
+python tests\ghost.py build\SurfaceCameraPatcher.exe
+```
+
+`build.bat amd64` also builds, but only to keep the code honest. This camera setup only exists on Snapdragon, so that build just refuses to install anything.
+
+MIT. The icon is from [Lucide](https://lucide.dev) (ISC).
