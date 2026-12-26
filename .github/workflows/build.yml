@@ -1,23 +1,56 @@
 name: build
 on:
   push:
+    branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
-  arm64:
-    runs-on: windows-11-arm
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, os: windows-11-arm, out: build }
+          - { arch: amd64, os: windows-latest, out: 'build\amd64' }
+    name: ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - name: No binaries or camera frames in the repo
+        shell: bash
+        run: "! git ls-files | grep -iE '\\.(dll|exe|raw|nv12|bgra|mp4)$'"
       - name: Build
         shell: cmd
-        run: build.bat
-      - name: Refuses politely on a computer without the camera
+        run: build.bat ${{ matrix.arch }}
+      - name: Shaders compile
         shell: pwsh
         run: |
-          $p = Start-Process build\SurfaceCameraPatcher.exe -ArgumentList '/check', "$env:RUNNER_TEMP\check.txt" -Wait -PassThru
-          if ($p.ExitCode -ne 1) { throw "expected 1, got $($p.ExitCode)" }
+          $fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\fxc.exe" | Sort-Object FullName | Select-Object -Last 1
+          foreach ($n in 'UNPACK', 'DIFF', 'BLURZ', 'ACCUM', 'PREP', 'ATROUS', 'GRAIN', 'DEVELOP', 'FINISH') {
+            & $fxc /nologo /T cs_5_0 /E main /D "$n=1" /Fo "$env:RUNNER_TEMP\s.cso" src\shaders.hlsl
+            if ($LASTEXITCODE) { throw "$n does not compile" }
+          }
+      - name: Refuses a computer without the camera
+        shell: pwsh
+        run: |
+          $p = Start-Process '${{ matrix.out }}\SurfaceCameraPatcher.exe' -ArgumentList '/check', "$env:RUNNER_TEMP\check.txt" -Wait -PassThru
           Get-Content "$env:RUNNER_TEMP\check.txt"
+          if ($p.ExitCode -ne 1) { throw "expected 1, got $($p.ExitCode)" }
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Ghosting test
+        shell: pwsh
+        run: |
+          python -m pip install --quiet numpy
+          python tests/ghost.py '${{ matrix.out }}\SurfaceCameraPatcher.exe'
+          if ($LASTEXITCODE) { throw 'ghosting test failed' }
       - name: Installer
+        if: matrix.arch == 'arm64'
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
@@ -29,7 +62,39 @@ jobs:
           if ($LASTEXITCODE) { throw 'installer failed' }
           Get-ChildItem dist\*.exe | ForEach-Object { "$((Get-FileHash $_).Hash.ToLower())  $($_.Name)" } | Out-File -Encoding ascii dist\SHA256SUMS.txt
       - uses: actions/upload-artifact@v7
+        if: matrix.arch == 'arm64'
         with:
           name: installer-arm64
           path: dist/*
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: matrix.arch == 'amd64'
+        with:
+          name: build-amd64
+          path: |
+            build/amd64/SurfaceCameraPatcher.exe
+            build/amd64/vcam.dll
+          if-no-files-found: error
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer-arm64
+          path: dist
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          grep -q "\"$v\"" src/version.h || { echo "tag $v does not match src/version.h"; exit 1; }
+          test -f "dist/SurfaceCameraPatcher-Setup-$v-arm64.exe"
+          (cd dist && sed 's/\r$//' SHA256SUMS.txt | sha256sum -c)
+          awk -v v="$v" '$0 ~ "^## " {p = ($2 == v); next} p' CHANGELOG.md > notes.md
+          test -s notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "$v" --notes-file notes.md
