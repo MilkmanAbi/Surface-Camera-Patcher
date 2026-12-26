@@ -1,6 +1,8 @@
 # Surface Camera Patcher
 
-> Microslop and Qualcon won't fix their camera drivers and it's horrid AI processing mess, this is a little utility to make it less unbearable for the time being...
+> Microslop and Qualcon won't fix their camera drivers and it's horrid AI processing mess. Best we have is hacky solutions for now that MS won't even expose in Windows Settings.
+
+> This behaviour just shouldn't be tolerated on machines this expensive. Read up here [Technical breakdown, issues and MS's bragging](https://milkmanabi.github.io/Surface-Camera-Patcher/docs/technical.html) 
 
 **[Easy install guide, with pictures](https://milkmanabi.github.io/Surface-Camera-Patcher/docs/)**
 
