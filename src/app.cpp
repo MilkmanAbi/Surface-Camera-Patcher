@@ -28,7 +28,10 @@ void RepairPlugin() { g_repair = true; SetEvent(g_kick); }
 struct SvcMsg { bool on, hidden; DWORD plug; };
 static bool ask(HANDLE p, DWORD c, SvcReply& r) { DWORD n; return WriteFile(p, &c, sizeof c, &n, nullptr) && ReadFile(p, &r, sizeof r, &n, nullptr) && n == sizeof r && r.magic == 0x43565331; }
 static std::atomic<bool> g_camReady;
+static void CALLBACK serviceChanged(DWORD, void*) { SetEvent(g_kick); }   // Windows says when the service stops or starts, so nothing has to poll
 static void serviceLink() {
+    SC_HANDLE sm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT), sv = sm ? OpenServiceW(sm, SVC_NAME, SERVICE_QUERY_STATUS) : nullptr; PSC_NOTIFICATION_REGISTRATION note = nullptr; HMODULE sh = LoadLibraryExW(L"sechost.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    auto sub = sh ? (decltype(&SubscribeServiceChangeNotifications))GetProcAddress(sh, "SubscribeServiceChangeNotifications") : nullptr; auto unsub = sh ? (decltype(&UnsubscribeServiceChangeNotifications))GetProcAddress(sh, "UnsubscribeServiceChangeNotifications") : nullptr; if (sv && sub && unsub && sub(sv, SC_EVENT_STATUS_CHANGE, serviceChanged, nullptr, &note)) note = nullptr;
     HANDLE p = INVALID_HANDLE_VALUE; SvcMsg last{true, true, 99}; HANDLE hs[2] = {g_quit, g_kick};
     for (;;) {
         SvcReply r{}; if (p == INVALID_HANDLE_VALUE) { p = CreateFileW(SVC_PIPE, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr); DWORD m = PIPE_READMODE_MESSAGE; if (p != INVALID_HANDLE_VALUE) SetNamedPipeHandleState(p, &m, nullptr, nullptr); }
@@ -38,6 +41,7 @@ static void serviceLink() {
         SvcMsg now{ok, ok && r.hidden, ok ? (DWORD)r.plug : (DWORD)PluginState()}; if (now.on != last.on || now.hidden != last.hidden || now.plug != last.plug) { last = now; PostMessageW(g_msgWnd, WM_APP_STATE, 2, (LPARAM) new SvcMsg(now)); }
         if (WaitForMultipleObjects(2, hs, FALSE, ok ? 60000 : 3000) == WAIT_OBJECT_0) break;
     }
+    if (note) unsub(note); if (sv) CloseServiceHandle(sv); if (sm) CloseServiceHandle(sm);
     if (p != INVALID_HANDLE_VALUE) CloseHandle(p);
 }
 // ---- the virtual camera, and waiting for an app to open it
