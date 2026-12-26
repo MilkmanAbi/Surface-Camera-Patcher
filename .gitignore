@@ -1,0 +1,8 @@
+build/
+out/
+dist/
+*.raw
+*.bgra
+*.dll
+*.exe
+*.obj
