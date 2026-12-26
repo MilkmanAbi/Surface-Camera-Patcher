@@ -1,5 +1,5 @@
 // The virtual camera other apps see. Windows' camera service loads this; it only passes on frames made by the app.
-#define NOMINMAX
+
 #include "shared.h"
 #include <initguid.h>
 #include <mfapi.h>
