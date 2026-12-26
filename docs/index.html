@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Surface Camera Patcher</title>
+<meta name="description" content="Fixes the smeary camera on the Snapdragon Surface Laptop 8. How to install it.">
+<link rel="icon" href="img/icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav><a href="index.html" aria-current="page">Install</a><a href="technical.html">How it works</a></nav>
+<main>
+<h1>Fix the smeary camera on your Surface Laptop 8</h1>
+<p>If your face looks smudged on video calls, or your hands leave ghosts behind when you move, it's not you and it's not
+the camera. It's the software on top of it. This small free app replaces that software.</p>
+
+<h2>First, check your laptop</h2>
+<p>It only works on the <b>Surface Laptop 8 with a Snapdragon processor</b>. To check, open <b>Settings</b>, click
+<b>System</b>, scroll down and click <b>About</b>. Look for "Surface Laptop 8" at the top and "Snapdragon" next to Processor.</p>
+<p class="dim">Some of these laptops have a different camera inside that isn't supported yet. You don't need to work out which one you
+have. The installer checks, and if it doesn't fit, it tells you and changes nothing.</p>
+
+<h2>Install it</h2>
+<ol class="steps">
+<li><b>Download it.</b>
+<p><a class="button" href="https://github.com/MilkmanAbi/Surface-Camera-Patcher/releases/download/v1.0.1/SurfaceCameraPatcher-Setup-1.0.1-arm64.exe">Download</a></p>
+<p class="dim">If your browser says the file isn't commonly downloaded, choose <b>Keep</b>. In Edge that's under the <b>…</b> next to
+the file, then <b>Show more</b> and <b>Keep anyway</b>.</p></li>
+<li><b>Open the file you downloaded.</b> It's in your Downloads folder.</li>
+<li><b>If you see a blue "Windows protected your PC" box,</b> click <b>More info</b>, then <b>Run anyway</b>.
+<p class="dim">Windows shows this for apps without a paid certificate. It doesn't mean it found something bad.</p></li>
+<li><b>Windows asks if the app may make changes.</b> Click <b>Yes</b>.</li>
+<li><b>Click Next, then Install, then Finish.</b></li>
+</ol>
+<p>If Windows says <b>Smart App Control</b> blocked it, <a href="#blocked">see below</a>.</p>
+
+<h2>That's it</h2>
+<p>Your camera is now picked up as <b>Surface Camera</b> in Teams, Zoom, your browser and everything else. You don't need to
+open anything or turn it on each time. It starts by itself when you sign in, and the camera is only on while an app is using it.</p>
+<p>If an app was already open, close it and open it again. If it still shows no picture, choose <b>Surface Camera</b> once in
+that app's video settings.</p>
+
+<h2>Want to change how it looks?</h2>
+<p>You don't have to. If you'd like to, click the small camera icon near the clock. It may be behind the <b>^</b> arrow. You
+can change the brightness, colour, sharpness and more, and mirror the picture.</p>
+<img src="img/app.png" width="2338" height="1510" alt="The Surface Camera Patcher window, with the camera picture on the left and sliders on the right">
+
+<h2 id="blocked">If Windows says Smart App Control blocked it</h2>
+<p>Many laptops never show this. If yours does, the app can only be installed with Smart App Control off.</p>
+<p class="note"><b>Read this first.</b> Turning it off means Windows stops blocking <i>all</i> unknown apps, not just this one. On some
+versions of Windows you can't turn it back on without resetting the laptop. If you're not happy with that, stop here. Nothing has been changed.</p>
+<details>
+<summary>Show me how to turn it off</summary>
+<ol class="steps">
+<li>Open Start, type <b>security</b> and open <b>Windows Security</b>.
+<img src="img/1-search-windows-security.png" alt="Searching for Windows Security in the Start menu" loading="lazy"></li>
+<li>Click <b>App &amp; browser control</b>, then <b>Smart App Control settings</b>.
+<img src="img/2-app-and-browser-control.png" alt="The App and browser control page" loading="lazy"></li>
+<li>Choose <b>Off</b>, then open the downloaded file again.
+<img src="img/3-smart-app-control-off.png" alt="Smart App Control set to Off" loading="lazy"></li>
+</ol>
+</details>
+
+<h2>Remove it</h2>
+<ol class="steps">
+<li>Open <b>Settings</b>, click <b>Apps</b>, then <b>Installed apps</b>.</li>
+<li>Type <b>surface</b> in the search box.</li>
+<li>Click the <b>…</b> next to <b>Surface Camera Patcher</b>, then <b>Uninstall</b>.</li>
+</ol>
+<img src="img/uninstall.png" width="1604" height="840" alt="Installed apps in Settings, with the menu open next to Surface Camera Patcher and Uninstall highlighted">
+<p>Your camera goes back to how it was before.</p>
+
+<h2>Something wrong?</h2>
+<p><a href="https://github.com/MilkmanAbi/Surface-Camera-Patcher/issues">Tell me here</a>. So far this has only been tested on one laptop, so reports help.</p>
+</main>
+<footer class="dim">Made by <a href="https://github.com/MilkmanAbi">MilkmanAbi</a>. Free, and all the
+<a href="https://github.com/MilkmanAbi/Surface-Camera-Patcher">code is public</a>. Not made by Microsoft or Qualcomm.</footer>
+</body>
+</html>

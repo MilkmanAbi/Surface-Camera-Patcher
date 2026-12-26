@@ -1,5 +1,9 @@
 # Surface Camera Patcher
 
+**[Easy install guide, with pictures](https://milkmanabi.github.io/Surface-Camera-Patcher/docs/)**
+
+![The app: camera picture on the left, sliders on the right](docs/img/app.png)
+
 The Surface Laptop 8 (Snapdragon) has a decent camera and terrible processing. In a dim room it smears your face and
 leaves ghost fingers hanging in the air. This patches that out: it takes the raw picture off the sensor, denoises it
 without the nonsense, and shows up as a camera called **Surface Camera** in your apps.
@@ -44,7 +48,7 @@ Use it at your own risk. Nothing to do with Microsoft or Qualcomm.
 
 ## How any of this works
 
-[docs](docs/README.md) has the whole story, including everything Windows, Surface and Qualcomm did to make it harder than it needed to be.
+[This page](https://milkmanabi.github.io/Surface-Camera-Patcher/docs/technical.html) (or [docs](docs/README.md)) has the whole story, including everything Windows, Surface and Qualcomm did to make it harder than it needed to be.
 
 ## Build
 

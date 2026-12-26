@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Surface Camera Patcher works</title>
+<meta name="description" content="Why the Surface Laptop 8 camera smears, what Microsoft and Qualcomm did, and how it was fixed.">
+<link rel="icon" href="img/icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav><a href="index.html">Install</a><a href="technical.html" aria-current="page">How it works</a></nav>
+<main>
+<h1>What was wrong, and what we did about it</h1>
+<h2>The short version, in normal words</h2>
+<p>A camera in a dark room makes a grainy picture. To hide the grain, this laptop mixes each picture with older ones. That's
+fine if nothing moves. If you move, you get bits of the old picture mixed in with the new one.</p>
+<p>Two pieces of software do this, one after the other. Microsoft's AI noise reduction leaves ghost fingers hanging in the air.
+Qualcomm's motion filter guesses where your hand went, copies pieces of it from old pictures and pastes them over the new one. On a
+video call, part of what people see isn't you right now. It's you a moment ago, cut up and moved.</p>
+<p>There's no switch for it in Settings. The camera chip can hand over the clean, untouched picture, but Windows doesn't offer it.
+Qualcomm left a hidden way to ask for it, and using it crashes the camera, because of a mistake in their code.</p>
+<p>So this app:</p>
+<ul>
+<li>makes a copy of that Qualcomm file on your laptop and corrects the mistake, 8 bytes out of 24.5 million</li>
+<li>takes the untouched picture from the camera</li>
+<li>cleans it up without ever pasting in old pieces: what's still gets averaged, what moves is shown as it is now</li>
+<li>gives the result to your apps as a camera called Surface Camera, and hides the old one while it runs</li>
+</ul>
+<p>The original file is never changed, and uninstalling puts everything back.</p>
+<h2>The long version</h2>
+<p>From here it gets technical. Everything was measured on one laptop: Surface Laptop 8 15 inch, Snapdragon X2, driver
+702.31907.20.0, Windows 11 build 28000. Where something is a guess, it says so. The complaining is opinion. The numbers aren't.</p>
+<ol>
+<li><a href="#smear">Why the stock picture is so bad</a></li>
+<li><a href="#raw">Getting raw video out</a></li>
+<li><a href="#windows">Windows camera quirks</a></li>
+<li><a href="#stuck-camera">The light that stayed on</a></li>
+<li><a href="#denoiser">How our denoiser works</a></li>
+</ol>
+<section id="smear">
+<h2>Why the stock picture is so bad</h2>
+<p>The sensor is fine. We checked: in raw frames the noise in one frame has nothing to do with the noise in the next, so
+nothing has been blended before it leaves the sensor. Every smear is added afterwards, in software, on purpose.</p>
+<p>There are two things doing it, stacked on top of each other.</p>
+<h3>1. Surface's AI denoiser</h3>
+<p><code>SurfaceEnhancedDenoiser.dll</code>. Microsoft sells this as AI Noise Reduction. It kicks in when it's dark, which is when you
+need it, and it's the worst part of the whole camera.</p>
+<p>Wave your hand in a dim room and the fingers you had a moment ago stay in the air for several frames. Skin goes waxy and
+crunchy. It hides noise by holding on to old picture, then doesn't let go when the scene has moved on.</p>
+<p>The ordinary denoising underneath it looks better. Turn the AI off and change nothing else, and the picture improves.
+Somebody trained a model, shipped it on a flagship laptop, and made the camera worse than not having it.</p>
+<h3>2. Qualcomm's motion filter (MCTF)</h3>
+<p>MCTF is motion compensated temporal filtering. This is the one that copies and pastes. It guesses where each piece of the
+picture moved, takes the matching piece from old frames, drags it over and blends it in.</p>
+<p>When it guesses right you get less noise. In the dark, with a hand moving, it guesses wrong, and you are looking at
+patches of an old palm stuck onto a new one, with your face showing through your fingers. It isn't live video of your
+hand any more. It's a collage.</p>
+<p>It isn't AI, just an old idea used where it falls apart. It also keeps running after you turn the AI part off, so for a
+while it looked like our fix hadn't worked.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>In the dark</th>
+<th>Fingers while moving</th>
+<th>Face behind the hand</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>stock</td>
+<td>ghost fingers for several frames</td>
+<td>mixed into the hand</td>
+</tr>
+<tr>
+<td>AI off</td>
+<td>see-through, smeared</td>
+<td>bleeds through the hand</td>
+</tr>
+<tr>
+<td>AI off, MCTF off</td>
+<td>separate, clean edges</td>
+<td>stays behind it</td>
+</tr>
+<tr>
+<td>both off, HDR off</td>
+<td>the same, about half the flicker</td>
+<td>stays behind it</td>
+</tr>
+</tbody>
+</table></div>
+<p>HDR isn't guilty of the smearing. It just adds flicker in the dark.</p>
+<h3>The switches exist. Nobody tells you</h3>
+<p>The driver reads these DWORDs from <code>HKLM\SYSTEM\CurrentControlSet\Control\Qualcomm\Camera</code> when the camera device
+restarts. The key doesn't exist by default and we found no Windows documentation for it.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Value</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DisableSurfaceDenoiser</code> = 1</td>
+<td>turns off the AI denoiser</td>
+</tr>
+<tr>
+<td><code>EnableMCTF</code> = 0</td>
+<td>turns off the patch dragging</td>
+</tr>
+<tr>
+<td><code>EnableEva</code> = 0</td>
+<td>supposed to turn off motion tracking. Crashed our test program. Leave it</td>
+</tr>
+</tbody>
+</table></div>
+<p>Qualcomm documents the MCTF switch for its Linux boards. On the laptop you paid for, you get to find it with a disassembler.</p>
+<h3>The official switch is half a switch</h3>
+<p>Windows does have a documented control for turning off temporal denoising, and the driver accepts it. But:</p>
+<ul>
+<li>It resets every time an app closes the camera. There's no switch anywhere in Settings.</li>
+<li>You can save it as a default through <code>IMFCameraConfigurationManager</code>. That works.</li>
+<li>Doing the same for HDR returns success and does nothing. No error, just ignored.</li>
+<li>Set after the stream has started it's a mild version (flicker 0.8, stock is 0.6). Set before, it's far grainier (4.7).
+  Same control, same value, and nothing mentions that the order matters.</li>
+<li>Dark smearing was still there with it on.</li>
+</ul>
+<p>This patcher uses none of that. It skips the lot and starts from raw.</p>
+</section>
+<section id="raw">
+<h2>Getting raw video out</h2>
+<p>Ask Windows what this camera can do and it offers processed video up to 1080p30. No raw format. The hardware does raw
+all day long, and the driver is full of code for it. They just don't tell you.</p>
+<h3>Raw dumps</h3>
+<p>Two more undocumented values in the same registry key as in <a href="#smear">smear.md</a>:</p>
+<ul>
+<li><code>EnableContinuousRawDump</code> = 1 writes every raw frame to disk.</li>
+<li><code>EnableRawSnapshot</code> = 2 writes one whenever a photo is taken.</li>
+</ul>
+<p>The dump did nothing at first, with no error and no log. It writes to <code>C:\data\test\bin\</code>, hardcoded, and if that folder
+doesn't exist it silently gives up. A test path from some engineer's bench, in a shipping driver.</p>
+<p>It also writes about 43 MB/s, so it's only good for proving the frames are real.</p>
+<h3>Live raw</h3>
+<p>Qualcomm's plug-in (<code>QcDeviceMFT8480.dll</code>) has a hidden control that attaches the raw frame to each normal frame:</p>
+<ul>
+<li>property set <code>{5750b0df-5d77-4fc3-86ea-cb912cf8c816}</code>, id 6, three DWORDs: command, stream, divider</li>
+<li>send <code>1,0,0</code>, then <code>2,0,1</code>, before streaming starts</li>
+<li>the raw frame arrives as a blob, <code>{2f7c35ca-4d4c-4a28-b5cf-ecf88a6d545d}</code>, in the sample's capture metadata</li>
+</ul>
+<p>It only does it when the preview stream is running, and only the camera's <em>sensor group</em> has a preview stream. Ask the
+normal camera device and you get nothing, again with no error.</p>
+<p>A frame is 1920x1080, 10 bits packed, stride 2400, 2,592,000 bytes, BGGR, black level 64.</p>
+<h3>And then it crashes</h3>
+<p>Turn that control on with the stock plug-in and the Windows camera service dies.</p>
+<p>The plug-in copies width x height x 2 bytes, 4,147,200. The frame is packed, so it's only 2,592,000 bytes. It runs 1.5 MB
+off the end of the buffer. As far as we can tell this can't ever have worked at this resolution. It went out the door anyway.</p>
+<p>The crash also jams the kernel driver. After that no app can open the camera, restarting the service doesn't help, and only
+a real restart clears it. Shut down doesn't, because Fast Startup saves the jammed driver to disk and faithfully brings it
+back. We lost a reboot to that.</p>
+<p>A normal program without admin rights can trigger all of this.</p>
+<h3>The patch</h3>
+<p>Two instructions, 8 bytes in a 24.5 MB file, so the size is the constant 2,592,000. The app looks for the code pattern
+rather than trusting a file version, and refuses if it isn't an exact match.</p>
+<ul>
+<li>It patches a <strong>copy</strong> of the plug-in already on your laptop. The original in the driver store is never written to, and
+  nothing of Qualcomm's is shipped here.</li>
+<li>Windows finds the plug-in through one registry entry,
+  <code>HKLM\SOFTWARE\Classes\CLSID\{4C2331F0-66BE-4177-9841-2FCBA8CCF5CA}\InprocServer32</code>. That gets pointed at the copy.</li>
+<li>Before sending the control the app reads the active plug-in's bytes every time. If it's the stock one, it doesn't send
+  it, because see above.</li>
+<li>After a driver update Windows points back at the stock file. The service patches the new one if it recognises it,
+  otherwise it leaves it alone.</li>
+</ul>
+<p>Face sign-in still works. It uses the infrared camera.</p>
+<h3>There are two cameras</h3>
+<p>"Surface Laptop 8" can mean an OmniVision OV02C10 (2 MP, 1080p is every pixel it has) or a Sony IMX681 (12 MP, up to 4K).
+You can't tell from the name. The raw format is different on the Sony and we don't have one to test, so the installer refuses it.</p>
+<h3>References</h3>
+<ul>
+<li><a href="https://github.com/torvalds/linux/blob/master/drivers/media/i2c/ov02c10.c">OV02C10 driver in Linux</a>. An open driver for
+  this exact sensor, which told us more than anything from the people who sold it.</li>
+<li><a href="https://github.com/bryce-hoehn/linux-surface-laptop-7/tree/main/config/OV02C10-camera">Surface Laptop 7 on Linux</a>, same
+  sensor. The colour matrix started there.</li>
+</ul>
+</section>
+<section id="windows">
+<h2>Windows camera quirks</h2>
+<p>In no particular order of annoyance.</p>
+<h3>Hiding a camera</h3>
+<p>We need the real camera gone from every app but still open to us. Windows has no supported way to do that. Disabling the
+device disables it for us too.</p>
+<p>Dead ends:</p>
+<ul>
+<li><code>SkipCameraEnumeration</code>: documented, but only the USB camera driver reads it. This isn't a USB camera.</li>
+<li><code>MSCameraFlags</code>: only a bookkeeping mark.</li>
+<li><code>SCSVCamPfn</code>: sounds perfect. FrameServer reads it, and it did nothing useful here.</li>
+</ul>
+<p>What works: set <code>DEVPKEY_Device_SessionId</code> to 0 on the camera's device node. Windows then thinks the camera belongs to
+session 0, where services live, and apps in your session stop seeing it at once. The sensor group stays visible, so we can
+still open that. Clear the property and the camera is back.</p>
+<p>It hides it from <em>everything</em> in your session, admin programs included. Our own installer couldn't find the camera during an
+upgrade and refused to install on the laptop it was already installed on.</p>
+<p>A stuck tag would mean no camera, so a small service sets it only while the app is connected, and clears it when it starts,
+stops or loses the app.</p>
+<h3>Virtual cameras</h3>
+<p><code>MFCreateVirtualCamera</code> is decent, but:</p>
+<ul>
+<li>Your code runs inside the Windows camera service as Local Service in session 0, not in your app. Frames have to get there
+  through shared memory, and the camera service has to be the one to create it.</li>
+<li>One app at a time. The second gets <code>0xC00D3704</code>. The real camera does the same.</li>
+<li>A process that dies without closing the camera can leave you guessing who holds it.</li>
+</ul>
+<h3>Error messages that lie</h3>
+<ul>
+<li>The camera says "being used by another process" when you change a setting at the wrong moment. Nothing else is using it.</li>
+<li>HDR reads as off while the camera is idle, and turns itself on once video starts.</li>
+<li><code>EnableRawStreaming</code> is a switch in the driver. Turn it on and no raw format appears.</li>
+</ul>
+<h3>Starting at sign-in</h3>
+<p>Windows holds back programs in the <code>Run</code> key. Ours started 16 seconds after the desktop, whatever its priority. No setting
+for it. So the service starts the app itself when you sign in, and still respects the switch in Task Manager.</p>
+<h3>Installer traps (Inno Setup)</h3>
+<p>Not Inno's fault, mostly.</p>
+<ul>
+<li><code>[Run]</code> entries happen before <code>ssPostInstall</code>, so the app started before the camera was set up.</li>
+<li>"Run as original user" means admin if setup was started from an admin window. The app checks and restarts itself as you.</li>
+<li>A normal program can't message an admin one, so a second start of the app silently did nothing.</li>
+</ul>
+<h3>Two apps called Camera</h3>
+<p>Windows Camera is a Store app. Its window belongs to a different process, so closing "its" window by process does nothing,
+and it keeps the camera while you wonder what does. That one cost us more time than it should have.</p>
+</section>
+<section id="stuck-camera">
+<h2>The light that stayed on</h2>
+<p>Close the app that was using the camera, and sometimes the light stayed on. After that the camera didn't respond until the
+laptop had been put to sleep and woken up.</p>
+<h3>What we know</h3>
+<p>We never caught it happening by itself. 40 fast open and close rounds, Windows Camera opened, minimised and closed, an app
+killed in the middle: the sensor powered down every time.</p>
+<p>What fits is this. The driver sometimes stops sending frames without saying so. Our reader was waiting for one more frame
+before it closed the camera. That frame never came, so it waited forever with the light on. Sleep resets the driver, which
+ends the wait. That's a theory. What we could test is
+a build that stalls on purpose, and there the fix below turns the light off every time we tried.</p>
+<h3>What the app does now</h3>
+<ol>
+<li>If the reader doesn't stop within a second, the camera is shut down underneath it. In the stall test the sensor had lost
+   power about two seconds after closing the window.</li>
+<li>If that call hangs too, after five seconds the service restarts the Windows camera service and the app restarts itself.
+   That takes about five seconds in total. An app that was using the camera loses the picture and has to open it again.</li>
+<li>Once nobody is watching, the app asks Windows whether the sensor still has power. If it does nine seconds later, same as step 2.</li>
+<li>If frames stop while you're watching, the camera is reopened after six seconds.</li>
+<li>The virtual camera lets go of the real one if an app keeps it open but stops asking for pictures for three seconds.</li>
+<li>No preview behind the lock screen.</li>
+</ol>
+<p>Starts, stops and faults go in <code>%LOCALAPPDATA%\SurfaceCameraPatcher\log.txt</code>. If the light sticks again, that file is what we need.</p>
+<p>To check the sensor's power yourself: Device Manager, the OmniVision device, Details, Power data. D0 is on, D3 is off.</p>
+</section>
+<section id="denoiser">
+<h2>How our denoiser works</h2>
+<p>Rule one: never guess where things moved. That's what wrecked the stock picture.</p>
+<p>In a dark room a typical pixel catches roughly one electron of light per frame (our estimate), so one frame can't look
+clean. You have to combine frames. The trick is knowing when not to.</p>
+<ol>
+<li><strong>Is it the same thing?</strong> For every pixel, compare the new frame with the average so far. How noisy this sensor is at
+   each brightness is known, so the question is whether the difference is bigger than noise. If it is, something moved.</li>
+<li><strong>Still:</strong> average it in, up to 24 frames.</li>
+<li><strong>Moved:</strong> drop the old picture and start again from the current frame. No patches fetched from elsewhere.</li>
+<li><strong>Smooth inside the frame</strong> where there are few frames to work with, stopping at edges. Colour is smoothed more than detail.</li>
+<li><strong>Too dark to know the colour:</strong> fade towards grey rather than invent blotches.</li>
+<li><strong>Brightness</strong> follows the stock camera's level. A dark room should look like a dark room.</li>
+</ol>
+<p>So something that has just moved is grainier for a moment. That's honest noise, and better than a fake hand.</p>
+<p>Other things worth knowing:</p>
+<ul>
+<li>A lamp that's too bright for the sensor turned pink after colour correction. Clip all channels at the sensor's white
+  <em>before</em> the colour matrix.</li>
+<li>Plain sharpening brings out the sensor's checker pattern. Ours works on a band of detail and backs off where it's noisy.</li>
+<li>It's about 20 ms a frame on the graphics chip and about 26 ms on the processor.</li>
+</ul>
+<p><code>src/shaders.hlsl</code> is the graphics version, <code>src/cpu.inc</code> the processor one. <code>tests/ghost.py</code> sweeps a fake hand over a noisy
+wall and fails if any of it stays behind.</p>
+</section>
+</main>
+<footer class="dim">This page is made from the <a href="https://github.com/MilkmanAbi/Surface-Camera-Patcher/tree/main/docs">docs in the repo</a>. Not made by Microsoft or Qualcomm.</footer>
+</body>
+</html>

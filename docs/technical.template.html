@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Surface Camera Patcher works</title>
+<meta name="description" content="Why the Surface Laptop 8 camera smears, what Microsoft and Qualcomm did, and how it was fixed.">
+<link rel="icon" href="img/icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav><a href="index.html">Install</a><a href="technical.html" aria-current="page">How it works</a></nav>
+<main>
+<h1>What was wrong, and what we did about it</h1>
+<h2>The short version, in normal words</h2>
+<p>A camera in a dark room makes a grainy picture. To hide the grain, this laptop mixes each picture with older ones. That's
+fine if nothing moves. If you move, you get bits of the old picture mixed in with the new one.</p>
+<p>Two pieces of software do this, one after the other. Microsoft's AI noise reduction leaves ghost fingers hanging in the air.
+Qualcomm's motion filter guesses where your hand went, copies pieces of it from old pictures and pastes them over the new one. On a
+video call, part of what people see isn't you right now. It's you a moment ago, cut up and moved.</p>
+<p>There's no switch for it in Settings. The camera chip can hand over the clean, untouched picture, but Windows doesn't offer it.
+Qualcomm left a hidden way to ask for it, and using it crashes the camera, because of a mistake in their code.</p>
+<p>So this app:</p>
+<ul>
+<li>makes a copy of that Qualcomm file on your laptop and corrects the mistake, 8 bytes out of 24.5 million</li>
+<li>takes the untouched picture from the camera</li>
+<li>cleans it up without ever pasting in old pieces: what's still gets averaged, what moves is shown as it is now</li>
+<li>gives the result to your apps as a camera called Surface Camera, and hides the old one while it runs</li>
+</ul>
+<p>The original file is never changed, and uninstalling puts everything back.</p>
+<h2>The long version</h2>
+<p>From here it gets technical. Everything was measured on one laptop: Surface Laptop 8 15 inch, Snapdragon X2, driver
+702.31907.20.0, Windows 11 build 28000. Where something is a guess, it says so. The complaining is opinion. The numbers aren't.</p>
+<ol>
+<!--toc-->
+</ol>
+<!--docs-->
+</main>
+<footer class="dim">This page is made from the <a href="https://github.com/MilkmanAbi/Surface-Camera-Patcher/tree/main/docs">docs in the repo</a>. Not made by Microsoft or Qualcomm.</footer>
+</body>
+</html>
