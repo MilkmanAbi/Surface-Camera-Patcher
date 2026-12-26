@@ -1,7 +1,7 @@
 # Getting raw video out
 
 Ask Windows what this camera can do and it offers processed video up to 1080p30. No raw format. The hardware does raw
-all day long, and the driver is full of code for it. They just don't tell you.
+all day long, and the driver is full of code for it. They just don't tell you, on a laptop you own.
 
 ## Raw dumps
 
@@ -33,13 +33,15 @@ A frame is 1920x1080, 10 bits packed, stride 2400, 2,592,000 bytes, BGGR, black 
 Turn that control on with the stock plug-in and the Windows camera service dies.
 
 The plug-in copies width x height x 2 bytes, 4,147,200. The frame is packed, so it's only 2,592,000 bytes. It runs 1.5 MB
-off the end of the buffer. As far as we can tell this can't ever have worked at this resolution. It went out the door anyway.
+off the end of the buffer. As far as we can tell this can't
+ever have worked at 1080p, the camera's full resolution. One test run would have shown it. It shipped.
 
 The crash also jams the kernel driver. After that no app can open the camera, restarting the service doesn't help, and only
 a real restart clears it. Shut down doesn't, because Fast Startup saves the jammed driver to disk and faithfully brings it
 back. We lost a reboot to that.
 
-A normal program without admin rights can trigger all of this.
+A normal program without admin rights can trigger all of this. Any app can knock out your camera until you restart, because
+somebody got the size of a frame wrong.
 
 ## The patch
 

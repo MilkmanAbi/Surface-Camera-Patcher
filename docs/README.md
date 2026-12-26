@@ -1,6 +1,6 @@
 # Notes
 
-What we found while getting a usable picture out of this camera. Written down so nobody has to do it again.
+What we found while getting a usable picture out of the camera in a $2,500 laptop. Written down so nobody has to do it again.
 
 1. [Why the stock picture is so bad](smear.md)
 2. [Getting raw video out](raw.md)

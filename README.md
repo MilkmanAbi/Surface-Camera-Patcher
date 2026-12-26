@@ -6,8 +6,9 @@
 
 ![The app: camera picture on the left, sliders on the right](docs/img/app.png)
 
-The Surface Laptop 8 (Snapdragon) has a decent camera and terrible processing. In a dim room it smears your face and
-leaves ghost fingers hanging in the air. This patches that out: it takes the raw picture off the sensor, denoises it
+The Surface Laptop 8 (Snapdragon) is a $2,500 laptop with a decent camera and horrible processing. In a dim room Microsoft's AI
+leaves ghost fingers hanging in the air, and Qualcomm's motion filter pastes chunks of old video over the new. It's bad enough to
+give you a headache. This patches that out: it takes the raw picture off the sensor, denoises it
 without the nonsense, and shows up as a camera called **Surface Camera** in your apps.
 
 ## Will it work on mine?

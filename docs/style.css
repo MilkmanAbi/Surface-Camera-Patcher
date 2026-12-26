@@ -21,5 +21,6 @@ code { background: var(--box); padding: 1px 5px; border-radius: 4px; font: 14px 
 .table { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 15px; }
 th, td { text-align: left; vertical-align: top; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); }
+blockquote { margin: 14px 0; padding-left: 16px; border-left: 3px solid var(--line); }
 section + section { border-top: 1px solid var(--line); margin-top: 48px; }
 footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line); }

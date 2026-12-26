@@ -13,12 +13,16 @@
 <main>
 <h1>What was wrong, and what we did about it</h1>
 <h2>The short version, in normal words</h2>
+<p>This is a $2,500 laptop, and its camera smears everything that moves in a dim room. Badly enough to give you a headache. The camera
+itself is fine. Microsoft and Qualcomm's software ruins the picture before you ever see it.</p>
 <p>A camera in a dark room makes a grainy picture. To hide the grain, this laptop mixes each picture with older ones. That's
-fine if nothing moves. If you move, you get bits of the old picture mixed in with the new one.</p>
-<p>Two pieces of software do this, one after the other. Microsoft's AI noise reduction leaves ghost fingers hanging in the air.
-Qualcomm's motion filter guesses where your hand went, copies pieces of it from old pictures and pastes them over the new one. On a
-video call, part of what people see isn't you right now. It's you a moment ago, cut up and moved.</p>
-<p>There's no switch for it in Settings. The camera chip can hand over the clean, untouched picture, but Windows doesn't offer it.
+fine if nothing moves. On a video call, you move.</p>
+<p>Two pieces of software do it, one on top of the other. Microsoft's AI noise reduction leaves ghost fingers hanging in the air. It's
+so bad that the picture gets better when you turn it off. Qualcomm's motion filter rips chunks out of old pictures, guesses where they
+belong now, and pastes them in. In the dark, when you move, it guesses wrong. So part of what people see isn't you right now. It's you a moment ago, cut
+up and stuck back in the wrong place.</p>
+<p>Microsoft says its AI cleans up noise "while preserving the details". It doesn't. Off switches for both filters exist inside the
+driver, but nobody tells you, and there's nothing in Settings. The camera chip can hand over the clean, untouched picture, but Windows doesn't offer it.
 Qualcomm left a hidden way to ask for it, and using it crashes the camera, because of a mistake in their code.</p>
 <p>So this app:</p>
 <ul>
@@ -40,24 +44,41 @@ Qualcomm left a hidden way to ask for it, and using it crashes the camera, becau
 </ol>
 <section id="smear">
 <h2>Why the stock picture is so bad</h2>
+<p>This is a $2,500 laptop. In a dim room its camera smears you so badly that watching yourself move gives you a headache.
+Fingers turn see-through. Old hands hang in the air next to the real one. Skin looks like wet paint. That's not a faulty
+unit or a bad sensor. It's the software Microsoft and Qualcomm put on top, working the way they built it.</p>
 <p>The sensor is fine. We checked: in raw frames the noise in one frame has nothing to do with the noise in the next, so
-nothing has been blended before it leaves the sensor. Every smear is added afterwards, in software, on purpose.</p>
-<p>There are two things doing it, stacked on top of each other.</p>
+nothing has been blended before it leaves the sensor. Every smear is added afterwards, on purpose, by two filters
+stacked on top of each other.</p>
+<h3>What was promised</h3>
+<p>Microsoft's <a href="https://techcommunity.microsoft.com/blog/surfaceitpro/from-optics-to-ai-diving-into-surface-camera-innovation/4559984">own post about this camera</a> says:</p>
+<blockquote>
+<p>AI Noise Reduction (AINR) cleans the noise in the video while preserving the details.</p>
+<p>AI Noise Reduction Gen2 is designed to distinguish unwanted noise from real detail in low light.</p>
+</blockquote>
+<p>It says the model runs 120 billion operations on every single frame. It says the camera keeps "fine details visible" when "the
+room grows dim". It mentions first and second place in a camera ranking, and the footnote says that testing was commissioned.</p>
+<p>What it never mentions is movement. Not motion, not ghosting, not once, in a post about a camera for video calls. You move on
+video calls.</p>
 <h3>1. Surface's AI denoiser</h3>
-<p><code>SurfaceEnhancedDenoiser.dll</code>. Microsoft sells this as AI Noise Reduction. It kicks in when it's dark, which is when you
-need it, and it's the worst part of the whole camera.</p>
-<p>Wave your hand in a dim room and the fingers you had a moment ago stay in the air for several frames. Skin goes waxy and
-crunchy. It hides noise by holding on to old picture, then doesn't let go when the scene has moved on.</p>
-<p>The ordinary denoising underneath it looks better. Turn the AI off and change nothing else, and the picture improves.
-Somebody trained a model, shipped it on a flagship laptop, and made the camera worse than not having it.</p>
+<p><code>SurfaceEnhancedDenoiser.dll</code>. It comes on when it's dark, the one time you need help, and it's terrible.</p>
+<p>Wave your hand in a dim room and the fingers you had a moment ago stay there for several frames. It can't tell your hand from
+noise, so it keeps the old one and draws the new one as well. Skin goes waxy in some places and crunchy in others.</p>
+<p>Now turn it off and change nothing else. The ghost fingers go, and the picture gets <strong>better</strong>. In our test clip there wasn't
+even more noise without it. So that's 120 billion operations a frame, about two trillion a second at the 17 frames this camera
+manages in the dark, to end up worse than doing nothing.</p>
+<p>That isn't a tuning problem. A noise filter that loses to being switched off should not have shipped, and anyone who had
+waved a hand in front of it in a dark room would have known.</p>
 <h3>2. Qualcomm's motion filter (MCTF)</h3>
-<p>MCTF is motion compensated temporal filtering. This is the one that copies and pastes. It guesses where each piece of the
-picture moved, takes the matching piece from old frames, drags it over and blends it in.</p>
-<p>When it guesses right you get less noise. In the dark, with a hand moving, it guesses wrong, and you are looking at
-patches of an old palm stuck onto a new one, with your face showing through your fingers. It isn't live video of your
-hand any more. It's a collage.</p>
-<p>It isn't AI, just an old idea used where it falls apart. It also keeps running after you turn the AI part off, so for a
-while it looked like our fix hadn't worked.</p>
+<p>This is the one that rips chunks out of your video. MCTF is motion compensated temporal filtering: it cuts the picture into
+pieces, guesses where each piece moved, drags the matching piece over from old frames and blends it in.</p>
+<p>In the dark, with a hand moving, it guesses wrong. Constantly. You get slabs of an old palm stuck onto a new one, and your face
+showing through your fingers. That is not video of your hand. It's a collage of where your hand used to be, sold as a
+live picture.</p>
+<p>To be fair to AI, this part isn't AI. It's an old technique, and its weakness is just as old: when you can't track the
+motion, don't blend. This one blends anyway. That's lazy.</p>
+<p>Worse, it keeps running when the AI part is off, so if you find the first culprit and kill it, the picture is still
+smeared and you think you got it wrong. We did.</p>
 <div class="table"><table>
 <thead>
 <tr>
@@ -90,6 +111,12 @@ while it looked like our fix hadn't worked.</p>
 </tbody>
 </table></div>
 <p>HDR isn't guilty of the smearing. It just adds flicker in the dark.</p>
+<h3>About that "1080p"</h3>
+<p>Microsoft's <a href="https://learn.microsoft.com/en-us/surface/tech-specs/surface-laptop-138inch-15inch-8thedition-snapdragon">spec sheet</a>
+says "1080p Full HD camera". It doesn't say that on this unit the sensor behind it is 2 megapixels. That is what 1080p comes to, so
+the number isn't false. But it means there isn't one pixel to spare, and then the software takes what little detail there is and
+smears it. The file is still 1920x1080. What's in it isn't, not when you move in the dark.</p>
+<p>Some units of the same laptop have a 12 megapixel camera instead. The spec sheet doesn't mention that either.</p>
 <h3>The switches exist. Nobody tells you</h3>
 <p>The driver reads these DWORDs from <code>HKLM\SYSTEM\CurrentControlSet\Control\Qualcomm\Camera</code> when the camera device
 restarts. The key doesn't exist by default and we found no Windows documentation for it.</p>
@@ -115,7 +142,9 @@ restarts. The key doesn't exist by default and we found no Windows documentation
 </tr>
 </tbody>
 </table></div>
-<p>Qualcomm documents the MCTF switch for its Linux boards. On the laptop you paid for, you get to find it with a disassembler.</p>
+<p>So the fix was already in the driver, as an off switch. Both companies had it. It isn't in Settings, and we found nothing that
+tells owners it exists. Qualcomm does document the MCTF switch, for its Linux developer boards. If you paid $2,500 for the laptop, you get to
+find it with a disassembler.</p>
 <h3>The official switch is half a switch</h3>
 <p>Windows does have a documented control for turning off temporal denoising, and the driver accepts it. But:</p>
 <ul>
@@ -126,12 +155,14 @@ restarts. The key doesn't exist by default and we found no Windows documentation
   Same control, same value, and nothing mentions that the order matters.</li>
 <li>Dark smearing was still there with it on.</li>
 </ul>
-<p>This patcher uses none of that. It skips the lot and starts from raw.</p>
+<p>This patcher uses none of that. It throws out the lot and starts from raw.</p>
+<p>Two of the biggest companies in the world made this. The same laptop, with the same sensor, gives a clean picture as soon as their
+software is out of the way.</p>
 </section>
 <section id="raw">
 <h2>Getting raw video out</h2>
 <p>Ask Windows what this camera can do and it offers processed video up to 1080p30. No raw format. The hardware does raw
-all day long, and the driver is full of code for it. They just don't tell you.</p>
+all day long, and the driver is full of code for it. They just don't tell you, on a laptop you own.</p>
 <h3>Raw dumps</h3>
 <p>Two more undocumented values in the same registry key as in <a href="#smear">smear.md</a>:</p>
 <ul>
@@ -154,11 +185,13 @@ normal camera device and you get nothing, again with no error.</p>
 <h3>And then it crashes</h3>
 <p>Turn that control on with the stock plug-in and the Windows camera service dies.</p>
 <p>The plug-in copies width x height x 2 bytes, 4,147,200. The frame is packed, so it's only 2,592,000 bytes. It runs 1.5 MB
-off the end of the buffer. As far as we can tell this can't ever have worked at this resolution. It went out the door anyway.</p>
+off the end of the buffer. As far as we can tell this can't
+ever have worked at 1080p, the camera's full resolution. One test run would have shown it. It shipped.</p>
 <p>The crash also jams the kernel driver. After that no app can open the camera, restarting the service doesn't help, and only
 a real restart clears it. Shut down doesn't, because Fast Startup saves the jammed driver to disk and faithfully brings it
 back. We lost a reboot to that.</p>
-<p>A normal program without admin rights can trigger all of this.</p>
+<p>A normal program without admin rights can trigger all of this. Any app can knock out your camera until you restart, because
+somebody got the size of a frame wrong.</p>
 <h3>The patch</h3>
 <p>Two instructions, 8 bytes in a 24.5 MB file, so the size is the constant 2,592,000. The app looks for the code pattern
 rather than trusting a file version, and refuses if it isn't an exact match.</p>
