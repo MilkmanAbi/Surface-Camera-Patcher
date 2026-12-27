@@ -114,8 +114,9 @@ struct Sender {   // hands finished pictures to the virtual camera
         if (p.nv12.size() > SL8_SLOT) return; LONG s = (std::max((LONG)f->latest, 0L) + 1) % SL8_SLOTS; memcpy(f->nv12[s], p.nv12.data(), p.nv12.size()); f->w[s] = p.w; f->h[s] = p.h; MemoryBarrier(); f->latest = s; InterlockedIncrement64(&f->count); SetEvent(ev); }
     void drop() { if (f) UnmapViewOfFile(f); f = nullptr; if (map) CloseHandle(map); map = nullptr; if (ev) CloseHandle(ev); ev = nullptr; }
 };
+static bool busy(const Fail& f) { return f.h == (HRESULT)0xC00D3704 || f.h == HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION) || f.h == (HRESULT)0xC00D3EA3; }
 static std::wstring explain(const Fail& f) {
-    if (f.h == (HRESULT)0xC00D3704 || f.h == HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION) || f.h == (HRESULT)0xC00D3EA3) return L"Another app is using the camera. Waiting for it to finish."; if (f.h == E_ACCESSDENIED) return L"Camera access is turned off in Windows Settings, under Privacy.";
+    if (busy(f)) return L"Another app is using the camera. Waiting for it to finish."; if (f.h == E_ACCESSDENIED) return L"Camera access is turned off in Windows Settings, under Privacy.";
     wchar_t b[200]; swprintf_s(b, L"The camera did not start (%S, %08lx). Trying again.", f.what, f.h); return b;
 }
 template <class G> static void session(Sender& tx, G& g, const int cpu) {
@@ -137,7 +138,7 @@ template <class G> static void session(Sender& tx, G& g, const int cpu) {
 static void loop() {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED); MFStartup(MF_VERSION); Sender tx;
     for (;;) {
-        { std::unique_lock<std::mutex> l(g_m); g_cv.wait(l, [] { return g_quit || g_preview || g_viewer; }); if (g_quit) break; } std::wstring err; try { bool cpu; { std::lock_guard<std::mutex> l(g_m); cpu = g_set.cpu != 0; } if (cpu) { auto g = std::make_unique<Cpu>(); session(tx, *g, 1); } else { Gpu g; g.init(shaderText(), false); session(tx, g, 0); } } catch (const Fail& f) { err = explain(f); Log(L"camera fault: %S %08lx", f.what, f.h); if (g_rawAsked.exchange(false) && !g_rawSeen && (f.h == E_NOTIMPL || ++g_rawFails == 2)) { g_noRaw = true; Log(L"raw never arrived, using the normal picture"); } }
+        { std::unique_lock<std::mutex> l(g_m); g_cv.wait(l, [] { return g_quit || g_preview || g_viewer; }); if (g_quit) break; } std::wstring err; try { bool cpu; { std::lock_guard<std::mutex> l(g_m); cpu = g_set.cpu != 0; } if (cpu) { auto g = std::make_unique<Cpu>(); session(tx, *g, 1); } else { Gpu g; g.init(shaderText(), false); session(tx, g, 0); } } catch (const Fail& f) { err = explain(f); Log(L"camera fault: %S %08lx", f.what, f.h); if (g_rawAsked.exchange(false) && !g_rawSeen && !busy(f) && f.h != E_ACCESSDENIED && (f.h == E_NOTIMPL || ++g_rawFails == 2)) { g_noRaw = true; Log(L"raw never arrived, using the normal picture"); } }
         bool idle; { std::unique_lock<std::mutex> l(g_m); idle = !(g_preview || g_viewer); g_info.running = false; g_info.error = err; g_fresh = true; } PostMessageW(g_wnd, g_msg, 0, 0); if (idle) tx.drop(); if (err.empty()) Log(L"camera off");
         // nobody is watching, so the sensor must lose power. If it has not after nine seconds, something is stuck
         if (idle && g_hidden) { bool on = true; for (int i = 0; i < 3 && on; i++) { std::unique_lock<std::mutex> l(g_m); if (g_cv.wait_for(l, std::chrono::seconds(3), [] { return g_quit || g_preview || g_viewer; })) on = false; else { l.unlock(); on = g_hidden && SensorPowered(); } } if (on && EngineStuck) EngineStuck(L"light still on"); }
