@@ -1,6 +1,7 @@
 // Everything the user can adjust. One table drives the sliders, saving, presets and the defaults.
 #pragma once
 enum { DN_FULL, DN_AVERAGE, DN_SMOOTH, DN_OFF, DN_SURFACE, DN_COUNT };
+// The values here are the defaults. "Reset to defaults" and the Natural preset both use them.
 struct Settings {
     float bright = 1, boost = 12, contrast = .25f, sat = 1, sharp = .4f, warm = 0, tint = 0;                        // picture
     float frames = 24, motion = 1, detail = 1, colour = 1, fade = 1.5f, speck = .6f, grain = .2f;                 // noise
@@ -24,6 +25,9 @@ static const Slider kSliders[] = {
     {L"grain", L"Natural grain", L"Leaves some real grain so smooth areas do not look like plastic", &Settings::grain, 0, 1, L"%.0f%%", 100, 1},
 };
 static const int kSliderCount = sizeof kSliders / sizeof *kSliders;
+// Back to the defaults, but keep what is about the laptop and not the look: mirror, and graphics chip or processor.
+inline Settings Defaults(const Settings& now) { Settings s; s.cpu = now.cpu; s.flip = now.flip; return s; }
+inline bool IsDefault(const Settings& s) { Settings d; bool eq = s.denoiser == d.denoiser && s.autoWb == d.autoWb; for (auto& q : kSliders) eq &= s.*q.v == d.*q.v; return eq; }
 inline Settings Preset(int i) {
     Settings s;
     if (i == 1) { s.frames = 40; s.sharp = .25f; s.detail = 2.2f; s.colour = 2.5f; s.grain = 0; s.speck = 1; }                    // Smooth
