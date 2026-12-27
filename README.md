@@ -1,6 +1,6 @@
 # Surface Camera Patcher
 
-> Microsoft and Qualcomm won't fix their camera drivers and it's horrid AI processing mess.
+> I was sleep deprived and dumb, please just ignore my dumbassery
 
 > This behaviour just shouldn't be tolerated on machines this expensive. Read up here [Technical breakdown, issues and MS's article](https://milkmanabi.github.io/Surface-Camera-Patcher/docs/technical.html) 
 
