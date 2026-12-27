@@ -1,8 +1,10 @@
 # Surface Camera Patcher
 
-> I was sleep deprived and dumb, please just ignore my dumbassery
+> I was sleep deprived and dumb last night, a bit miffed after a bad Teams call. Please just pardon my fine dumbassery.
 
-> This behaviour just shouldn't be tolerated on machines this expensive. Read up here [Technical breakdown, issues and MS's article](https://milkmanabi.github.io/Surface-Camera-Patcher/docs/technical.html) 
+> This project is and will be actively maintained by me until MS or Qualcomm patch their denoiser. I own a SL8, it's my dream workstation, I wanna get aa decent camera experience. Not a one-off Claude or Codex made project - AI assistance was used, a lot if not most of the code came from my own older projects, cannibalising my own code OwO
+
+> This behaviour shouldn't be the norm on machines this expensive. Read up here [Technical breakdown, issues and MS's article](https://milkmanabi.github.io/Surface-Camera-Patcher/docs/technical.html) 
 
 **[Easy install guide, with pictures](https://milkmanabi.github.io/Surface-Camera-Patcher/docs/)**
 
