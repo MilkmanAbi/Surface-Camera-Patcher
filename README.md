@@ -1,10 +1,8 @@
 # Surface Camera Patcher
 
-> Microslop and Qualcon won't fix their camera drivers and it's horrid AI processing mess. Best we have is hacky solutions for now that MS won't even expose in Windows Settings.
+> Microsoft and Qualcomm won't fix their camera drivers and it's horrid AI processing mess.
 
-> Why is it that the open source community needs to patch their own hardware for an experience large companies promise but fail to deliver? Why is it that they brag about technical accomplishments while the product underdelivers?
-
-> This behaviour just shouldn't be tolerated on machines this expensive. Read up here [Technical breakdown, issues and MS's bragging](https://milkmanabi.github.io/Surface-Camera-Patcher/docs/technical.html) 
+> This behaviour just shouldn't be tolerated on machines this expensive. Read up here [Technical breakdown, issues and MS's article](https://milkmanabi.github.io/Surface-Camera-Patcher/docs/technical.html) 
 
 **[Easy install guide, with pictures](https://milkmanabi.github.io/Surface-Camera-Patcher/docs/)**
 
