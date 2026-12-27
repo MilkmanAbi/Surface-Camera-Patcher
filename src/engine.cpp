@@ -55,7 +55,10 @@ static std::wstring findGroup() {   // the camera group that contains the Qualco
         if (!readable && maybe.empty()) maybe = s; }
     return maybe;
 }
-void (*EngineStuck)(const wchar_t*) = nullptr; static std::atomic<bool> g_hidden; void EngineCameraHidden(bool h) { g_hidden = h; }
+void (*EngineStuck)(const wchar_t*) = nullptr; static std::atomic<bool> g_hidden;
+// If raw frames have never arrived since the app started, use the normal picture rather than no picture.
+static std::atomic<bool> g_rawSeen, g_rawAsked, g_noRaw; static std::atomic<int> g_without; static int g_rawFails;
+void EngineCameraHidden(bool h) { g_hidden = h; }
 // A time limit on calls into the camera driver, which can simply never return. Costs nothing while all is well.
 struct Limit {
     const wchar_t* what; PTP_TIMER t; static void CALLBACK hit(PTP_CALLBACK_INSTANCE, void* c, PTP_TIMER) { if (EngineStuck) EngineStuck(((Limit*)c)->what); }
@@ -65,10 +68,10 @@ struct Limit {
 struct Cam {
     ComPtr<IMFMediaSource> src; ComPtr<IMFSourceReader> r; ComPtr<IKsControl> ks; std::thread th; std::mutex m; std::condition_variable cv; std::vector<BYTE> raw, nv; double t = 0; bool fresh = false, isRaw = false; std::atomic<bool> stop{false}; std::atomic<HRESULT> err{S_OK};
     void ctl(ULONG a, ULONG b, ULONG c) { KSPROPERTY p{}; p.Set = CTL; p.Id = 6; p.Flags = KSPROPERTY_TYPE_SET; ULONG d[3] = {a, b, c}, n = 0; CK(ks->KsProperty(&p, sizeof p, d, sizeof d, &n)); }
-    void open(bool wantRaw) {
+    void open(bool wantRaw) { g_rawAsked = false;
         Limit lim(L"start", 15000);
         auto l = findGroup(); if (l.empty()) throw Fail{E_FAIL, "camera group"}; ComPtr<IMFAttributes> a; CK(MFCreateAttributes(&a, 2)); a->SetGUID(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID); a->SetString(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK, l.c_str()); CK(MFCreateDeviceSource(a.Get(), &src));
-        isRaw = wantRaw && PluginIsPatched(ActivePlugin());   // the stock plug-in crashes on this control, so check its real bytes every time
+        isRaw = wantRaw && !g_noRaw && PluginIsPatched(ActivePlugin()); g_rawAsked = isRaw;   // the stock plug-in crashes on this control, so check its real bytes every time
         if (isRaw) { CK(src.As(&ks)); ctl(1, 0, 0); ctl(2, 0, 1); }
         CK(MFCreateSourceReaderFromMediaSource(src.Get(), nullptr, &r)); CK(r->SetStreamSelection((DWORD)MF_SOURCE_READER_ALL_STREAMS, FALSE)); bool ok = false;
         for (DWORD i = 0; !ok; i++) { ComPtr<IMFMediaType> t; if (FAILED(r->GetNativeMediaType(0, i, &t))) break; UINT32 w = 0, h = 0, n = 0, d = 1; MFGetAttributeSize(t.Get(), MF_MT_FRAME_SIZE, &w, &h); MFGetAttributeRatio(t.Get(), MF_MT_FRAME_RATE, &n, &d); if (w == W && h == H && d && n / d >= 29) { CK(r->SetCurrentMediaType(0, nullptr, t.Get())); ok = true; } }
@@ -84,7 +87,13 @@ struct Cam {
             if (++seen_ > 30 && !wcsstr(GetCommandLineW(), L"/restart")) Sleep(INFINITE);
 #endif
             DWORD i, f; LONGLONG ts; ComPtr<IMFSample> s; HRESULT h = r->ReadSample(0, 0, &i, &f, &ts, &s); if (FAILED(h) || (f & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_ENDOFSTREAM))) { err = FAILED(h) ? h : E_FAIL; cv.notify_all(); break; } if (!s) continue;
-            if (isRaw) { ComPtr<IMFAttributes> q; UINT32 n = 0; if (FAILED(s->GetUnknown(META, IID_PPV_ARGS(&q))) || FAILED(q->GetBlobSize(RAWB, &n)) || n != (UINT32)RAWSZ || FAILED(q->GetBlob(RAWB, a.data(), n, &n))) continue; }
+            if (isRaw) {
+                ComPtr<IMFAttributes> q; UINT32 n = 0; bool got = SUCCEEDED(s->GetUnknown(META, IID_PPV_ARGS(&q))) && SUCCEEDED(q->GetBlobSize(RAWB, &n)) && n == (UINT32)RAWSZ && SUCCEEDED(q->GetBlob(RAWB, a.data(), n, &n));
+#ifdef TEST_NORAW   // tests only: a laptop that never hands out raw frames
+                got = false;
+#endif
+                if (!got) { if (++g_without > 45 && !g_rawSeen) { Log(L"no raw in the frames, last size %u", n); err = E_NOTIMPL; cv.notify_all(); break; } continue; } g_rawSeen = true;
+            }
             ComPtr<IMFMediaBuffer> mb; if (FAILED(s->ConvertToContiguousBuffer(&mb))) continue; ComPtr<IMF2DBuffer> d2; if (SUCCEEDED(mb.As(&d2))) d2->ContiguousCopyTo(b.data(), (DWORD)b.size()); else { BYTE* p; DWORD l; if (SUCCEEDED(mb->Lock(&p, nullptr, &l))) { memcpy(b.data(), p, std::min((size_t)l, b.size())); mb->Unlock(); } }
             { std::lock_guard<std::mutex> g(m); raw.swap(a); nv.swap(b); a.resize(RAWSZ); b.resize(W * H * 3 / 2); t = now(); fresh = true; } cv.notify_all();
         }
@@ -128,7 +137,7 @@ template <class G> static void session(Sender& tx, G& g, const int cpu) {
 static void loop() {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED); MFStartup(MF_VERSION); Sender tx;
     for (;;) {
-        { std::unique_lock<std::mutex> l(g_m); g_cv.wait(l, [] { return g_quit || g_preview || g_viewer; }); if (g_quit) break; } std::wstring err; try { bool cpu; { std::lock_guard<std::mutex> l(g_m); cpu = g_set.cpu != 0; } if (cpu) { auto g = std::make_unique<Cpu>(); session(tx, *g, 1); } else { Gpu g; g.init(shaderText(), false); session(tx, g, 0); } } catch (const Fail& f) { err = explain(f); Log(L"camera fault: %S %08lx", f.what, f.h); }
+        { std::unique_lock<std::mutex> l(g_m); g_cv.wait(l, [] { return g_quit || g_preview || g_viewer; }); if (g_quit) break; } std::wstring err; try { bool cpu; { std::lock_guard<std::mutex> l(g_m); cpu = g_set.cpu != 0; } if (cpu) { auto g = std::make_unique<Cpu>(); session(tx, *g, 1); } else { Gpu g; g.init(shaderText(), false); session(tx, g, 0); } } catch (const Fail& f) { err = explain(f); Log(L"camera fault: %S %08lx", f.what, f.h); if (g_rawAsked.exchange(false) && !g_rawSeen && (f.h == E_NOTIMPL || ++g_rawFails == 2)) { g_noRaw = true; Log(L"raw never arrived, using the normal picture"); } }
         bool idle; { std::unique_lock<std::mutex> l(g_m); idle = !(g_preview || g_viewer); g_info.running = false; g_info.error = err; g_fresh = true; } PostMessageW(g_wnd, g_msg, 0, 0); if (idle) tx.drop(); if (err.empty()) Log(L"camera off");
         // nobody is watching, so the sensor must lose power. If it has not after nine seconds, something is stuck
         if (idle && g_hidden) { bool on = true; for (int i = 0; i < 3 && on; i++) { std::unique_lock<std::mutex> l(g_m); if (g_cv.wait_for(l, std::chrono::seconds(3), [] { return g_quit || g_preview || g_viewer; })) on = false; else { l.unlock(); on = g_hidden && SensorPowered(); } } if (on && EngineStuck) EngineStuck(L"light still on"); }

@@ -59,10 +59,17 @@ rather than trusting a file version, and refuses if it isn't an exact match.
 
 Face sign-in still works. It uses the infrared camera.
 
-## There are two cameras
+## The Surface Laptop 7
 
-"Surface Laptop 8" can mean an OmniVision OV02C10 (2 MP, 1080p is every pixel it has) or a Sony IMX681 (12 MP, up to 4K).
-You can't tell from the name. The raw format is different on the Sony and we don't have one to test, so the installer refuses it.
+Same OV02C10 sensor, same 1920x1080 10-bit mode, same hidden control. We took apart the camera plug-in from Microsoft's
+current driver package for it (`QcDeviceMFT8380.dll`, driver 1.0.4663.1300), and the same function makes the same mistake:
+width x height x 2. So they shipped it on two generations of laptop and never noticed.
+
+The bytes differ, because it was built for another chip, so the app knows both patterns. The fix is the same 8 bytes long.
+
+What we don't know: this comes from reading the files, not from running it on a Surface Laptop 7. If the raw frames never
+show up there, the app falls back to the normal picture. Its driver also has Qualcomm's motion filter, but the switch for
+Surface's AI denoiser isn't in there, and neither is the denoiser. So [half of the complaining](smear.md) is about the 8 only.
 
 ## References
 

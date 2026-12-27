@@ -70,8 +70,6 @@ says "1080p Full HD camera". It doesn't say that on this unit the sensor behind 
 the number isn't false. But it means there isn't one pixel to spare, and then the software takes what little detail there is and
 smears it. The file is still 1920x1080. What's in it isn't, not when you move in the dark.
 
-Some units of the same laptop have a 12 megapixel camera instead. The spec sheet doesn't mention that either.
-
 ## The switches exist. Nobody tells you
 
 The driver reads these DWORDs from `HKLM\SYSTEM\CurrentControlSet\Control\Qualcomm\Camera` when the camera device

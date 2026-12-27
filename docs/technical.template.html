@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How Surface Camera Patcher works</title>
-<meta name="description" content="Why the Surface Laptop 8 camera smears, what Microsoft and Qualcomm did, and how it was fixed.">
+<meta name="description" content="Why the Surface Laptop 7 and 8 camera smears, what Microsoft and Qualcomm did, and how it was fixed.">
 <link rel="icon" href="img/icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -32,6 +32,8 @@ Qualcomm left a hidden way to ask for it, and using it crashes the camera, becau
 <li>gives the result to your apps as a camera called Surface Camera, and hides the old one while it runs</li>
 </ul>
 <p>The original file is never changed, and uninstalling puts everything back.</p>
+<p>The Surface Laptop 7 has the same camera and the same Qualcomm code with the same mistake in it, so the app handles that one too. In its
+driver we found Qualcomm's motion filter, but not Microsoft's AI one.</p>
 <h2>The long version</h2>
 <p>From here it gets technical. Everything was measured on one laptop: Surface Laptop 8 15 inch, Snapdragon X2 Elite, 16 GB, 512 GB, driver
 702.31907.20.0, Windows 11 build 28000. Where something is a guess, it says so. The complaining is opinion. The numbers aren't.</p>

@@ -17,14 +17,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     if (a == L"/status") { wchar_t b[200]; swprintf_s(b, L"camera %ls, plug-in %lu, hidden %d, stock %ls", CameraDevice().c_str(), (DWORD)PluginState(), CameraHidden(), StockPlugin().empty() ? L"missing" : L"found"); return report(false, b, log); }
     if (a == L"/check") {
         wchar_t arch[16]{}; DWORD an = sizeof arch; RegGetValueW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", L"PROCESSOR_ARCHITECTURE", RRF_RT_REG_SZ, nullptr, arch, &an);
-        if (_wcsicmp(arch, L"ARM64")) return report(false, L"This is for the Snapdragon Surface Laptop 8. This computer has a different processor and camera.", log);
+        if (_wcsicmp(arch, L"ARM64")) return report(false, L"This is for the Snapdragon Surface Laptop 7 and 8. This computer has a different processor and camera.", log);
 #ifndef _M_ARM64
-        return report(false, L"This is the amd64 build. The Snapdragon Surface Laptop 8 needs the arm64 one.", log);
+        return report(false, L"This is the amd64 build. The Snapdragon Surface Laptop 7 and 8 need the arm64 one.", log);
 #endif
         // before installing. Hidden means an earlier version is running, and that one passed this check
-        if (CameraHiddenFromHere()) return report(true, L"", log); if (StockPlugin().empty()) return report(false, L"This laptop does not have the supported Surface camera.", log);
-        if (!SensorSupported()) return report(false, L"This Surface has a different camera sensor (probably the 12 megapixel Sony one), which is not supported yet.", log);
-        return report(DriverSupported(), L"This version of the camera driver is not supported yet.", log);
+        if (CameraHiddenFromHere()) return report(true, L"", log); if (StockPlugin().empty()) return report(false, L"This is not a Snapdragon Surface Laptop 7 or 8, or its camera is turned off.", log);
+        if (!SensorSupported()) return report(false, L"This Surface has a different camera from the one in the Surface Laptop 7 and 8.", log);
+        return report(DriverSupported(), L"This version of the camera driver is not supported yet. Install all Windows updates, restart and try again.", log);
     }
     if (a == L"/setup") { UnhideThroughService(); bool ok = PatchPlugin(why) && (registerCamera(true) || (why = L"The virtual camera could not be registered.", false)) && ServiceInstall(why); if (!ok) { std::wstring w; ServiceRemove(w); HideCamera(false); RestorePlugin(w); registerCamera(false); } return report(ok, why, log); }
     if (a == L"/remove") { UnhideThroughService(); bool ok = ServiceRemove(why); ok &= HideCamera(false) || CameraDevice().empty(); ok &= RestorePlugin(why); ok &= registerCamera(false); if (ok) RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\SurfaceCameraPatcher"); return report(ok, why, log); }

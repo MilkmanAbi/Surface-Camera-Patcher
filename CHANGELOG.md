@@ -2,6 +2,14 @@
 
 Versions follow [semver](https://semver.org).
 
+## 1.0.2
+
+- Works on the Snapdragon Surface Laptop 7 too. Same sensor and same Qualcomm bug, checked against Microsoft's driver package for it, not yet on a real one.
+- Fixed the picture freezing for about half a second every three seconds in apps that ask for one frame at a time.
+- If the raw picture never arrives, you now get the normal camera picture instead of none.
+
+For the Snapdragon Surface Laptop 7 and 8. The installer checks.
+
 ## 1.0.1
 
 - The repo is now called Surface-Camera-Patcher. The app looks for updates there. Nothing else changed.

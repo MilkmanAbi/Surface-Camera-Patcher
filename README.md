@@ -8,7 +8,7 @@
 
 ![The app: camera picture on the left, sliders on the right](docs/img/app.png)
 
-> Currently only tested on Surface Laptop 8, SnapDragon, expendable down to Surface Laptop 7 and Surface Pro with SnapDragon chips in theory - I have yet to test.
+> Works on Surface Laptop 8 and Surface Laptop 7, SnapDragon only. Tested on the 8 - I have yet to test on a real 7.
 
 The Surface Laptop 8 (Snapdragon) is an S$2,500 laptop with a decent camera and horrible processing. In a dim room Microsoft's AI
 leaves ghost fingers hanging in the air, and Qualcomm's motion filter pastes chunks of old video over the new. It's bad enough to
@@ -19,8 +19,9 @@ without the nonsense, and shows up as a camera called **Surface Camera** in your
 
 Tested on exactly one laptop: 15 inch Surface Laptop 8, Snapdragon X2 Elite, 16 GB, 512 GB, camera driver 702.31907.20.0, Windows 11 build 28000.
 
-- Needs the 2 MP camera (OmniVision OV02C10). Some units have a 12 MP Sony instead. That one isn't supported yet.
-- Not for Intel models.
+- Surface Laptop 7 (Snapdragon): same camera sensor, same Qualcomm code, same bug. I checked it against Microsoft's own driver
+  package for the 7 (camera driver 1.0.4663.1300), but haven't run it on one. If you have a 7, please say how it goes.
+- Not for Intel models or the Surface Pro.
 
 The installer checks and changes nothing if yours doesn't match.
 

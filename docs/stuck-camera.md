@@ -22,6 +22,7 @@ a build that stalls on purpose, and there the fix below turns the light off ever
 3. Once nobody is watching, the app asks Windows whether the sensor still has power. If it does nine seconds later, same as step 2.
 4. If frames stop while you're watching, the camera is reopened after six seconds.
 5. The virtual camera lets go of the real one if an app keeps it open but stops asking for pictures for three seconds.
+   An app that has frozen completely can still hold it on, as with any camera. Closing that app turns it off.
 6. No preview behind the lock screen.
 
 Starts, stops and faults go in `%LOCALAPPDATA%\SurfaceCameraPatcher\log.txt`. If the light sticks again, that file is what we need.

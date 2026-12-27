@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How Surface Camera Patcher works</title>
-<meta name="description" content="Why the Surface Laptop 8 camera smears, what Microsoft and Qualcomm did, and how it was fixed.">
+<meta name="description" content="Why the Surface Laptop 7 and 8 camera smears, what Microsoft and Qualcomm did, and how it was fixed.">
 <link rel="icon" href="img/icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -32,6 +32,8 @@ Qualcomm left a hidden way to ask for it, and using it crashes the camera, becau
 <li>gives the result to your apps as a camera called Surface Camera, and hides the old one while it runs</li>
 </ul>
 <p>The original file is never changed, and uninstalling puts everything back.</p>
+<p>The Surface Laptop 7 has the same camera and the same Qualcomm code with the same mistake in it, so the app handles that one too. In its
+driver we found Qualcomm's motion filter, but not Microsoft's AI one.</p>
 <h2>The long version</h2>
 <p>From here it gets technical. Everything was measured on one laptop: Surface Laptop 8 15 inch, Snapdragon X2 Elite, 16 GB, 512 GB, driver
 702.31907.20.0, Windows 11 build 28000. Where something is a guess, it says so. The complaining is opinion. The numbers aren't.</p>
@@ -118,7 +120,6 @@ smeared and you think you got it wrong. We did.</p>
 says "1080p Full HD camera". It doesn't say that on this unit the sensor behind it is 2 megapixels. That is what 1080p comes to, so
 the number isn't false. But it means there isn't one pixel to spare, and then the software takes what little detail there is and
 smears it. The file is still 1920x1080. What's in it isn't, not when you move in the dark.</p>
-<p>Some units of the same laptop have a 12 megapixel camera instead. The spec sheet doesn't mention that either.</p>
 <h3>The switches exist. Nobody tells you</h3>
 <p>The driver reads these DWORDs from <code>HKLM\SYSTEM\CurrentControlSet\Control\Qualcomm\Camera</code> when the camera device
 restarts. The key doesn't exist by default and we found no Windows documentation for it.</p>
@@ -208,9 +209,14 @@ rather than trusting a file version, and refuses if it isn't an exact match.</p>
   otherwise it leaves it alone.</li>
 </ul>
 <p>Face sign-in still works. It uses the infrared camera.</p>
-<h3>There are two cameras</h3>
-<p>"Surface Laptop 8" can mean an OmniVision OV02C10 (2 MP, 1080p is every pixel it has) or a Sony IMX681 (12 MP, up to 4K).
-You can't tell from the name. The raw format is different on the Sony and we don't have one to test, so the installer refuses it.</p>
+<h3>The Surface Laptop 7</h3>
+<p>Same OV02C10 sensor, same 1920x1080 10-bit mode, same hidden control. We took apart the camera plug-in from Microsoft's
+current driver package for it (<code>QcDeviceMFT8380.dll</code>, driver 1.0.4663.1300), and the same function makes the same mistake:
+width x height x 2. So they shipped it on two generations of laptop and never noticed.</p>
+<p>The bytes differ, because it was built for another chip, so the app knows both patterns. The fix is the same 8 bytes long.</p>
+<p>What we don't know: this comes from reading the files, not from running it on a Surface Laptop 7. If the raw frames never
+show up there, the app falls back to the normal picture. Its driver also has Qualcomm's motion filter, but the switch for
+Surface's AI denoiser isn't in there, and neither is the denoiser. So <a href="#smear">half of the complaining</a> is about the 8 only.</p>
 <h3>References</h3>
 <ul>
 <li><a href="https://github.com/torvalds/linux/blob/master/drivers/media/i2c/ov02c10.c">OV02C10 driver in Linux</a>. An open driver for
@@ -285,7 +291,8 @@ a build that stalls on purpose, and there the fix below turns the light off ever
    That takes about five seconds in total. An app that was using the camera loses the picture and has to open it again.</li>
 <li>Once nobody is watching, the app asks Windows whether the sensor still has power. If it does nine seconds later, same as step 2.</li>
 <li>If frames stop while you're watching, the camera is reopened after six seconds.</li>
-<li>The virtual camera lets go of the real one if an app keeps it open but stops asking for pictures for three seconds.</li>
+<li>The virtual camera lets go of the real one if an app keeps it open but stops asking for pictures for three seconds.
+   An app that has frozen completely can still hold it on, as with any camera. Closing that app turns it off.</li>
 <li>No preview behind the lock screen.</li>
 </ol>
 <p>Starts, stops and faults go in <code>%LOCALAPPDATA%\SurfaceCameraPatcher\log.txt</code>. If the light sticks again, that file is what we need.</p>

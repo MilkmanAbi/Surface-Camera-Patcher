@@ -73,7 +73,7 @@ public:
             if (GetTickCount64() - asked < 3000) fd.link(w, h); else { fd.unlink(); WaitForSingleObject(wake, 500); continue; }   // open but not asking (paused, frozen): let the camera switch off
             HANDLE hs[2] = {wake, fd.ev}; WaitForMultipleObjects(fd.ev ? 2 : 1, hs, FALSE, 33); fd.fetch(w, h);
             LONGLONG now = MFGetSystemTime(); if (now - lastT < 300000) { Sleep((DWORD)((300000 - (now - lastT)) / 10000)); now = MFGetSystemTime(); }   // at most about 30 a second; repeats the last frame when the sensor is slower
-            std::lock_guard<std::mutex> l(m); if (!run) break; if (want.empty()) continue; ComPtr<IUnknown> tok = want.front(); want.erase(want.begin()); lastT = now; send(fd, tok.Get(), now);
+            std::lock_guard<std::mutex> l(m); if (!run) break; if (want.empty()) continue; ComPtr<IUnknown> tok = want.front(); want.erase(want.begin()); lastT = now; asked = GetTickCount64(); send(fd, tok.Get(), now);
         }
         fd.close(); CoUninitialize();
     }

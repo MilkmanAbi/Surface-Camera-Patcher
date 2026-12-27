@@ -6,13 +6,17 @@
 #include <vector>
 DEFINE_DEVPROPKEY(kSession, 0x83da6326, 0x97a6, 0x4088, 0x94, 0x53, 0xa1, 0x92, 0x3f, 0x57, 0x3b, 0x29, 6);   // DEVPKEY_Device_SessionId
 static const wchar_t* kKey = L"SOFTWARE\\Classes\\CLSID\\{4C2331F0-66BE-4177-9841-2FCBA8CCF5CA}\\InprocServer32";
-static const wchar_t* kDll = L"QcDeviceMFT8480.dll";
+// The Snapdragon Surface Laptop 8 and 7. Same camera sensor and same Qualcomm code, built for a different chip.
+static const wchar_t* kDlls[] = {L"QcDeviceMFT8480.dll", L"QcDeviceMFT8380.dll"};
+static const wchar_t* kIds[] = {L"DISPLAY\\QCOM_AVSTREAM_8480", L"DISPLAY\\QCOM_AVSTREAM_8380"};
 
 // The live raw path copies width*height*2 bytes out of a smaller buffer and crashes. The fix replaces that size with the
 // real one (1920x1080, 10 bit packed, 2400 bytes a row = 2592000). Found by the code around it, which must match exactly once.
-static const BYTE kBefore[] = {0x49,0x7d,0x40,0x91,0x48,0x7d,0x40,0x91,0x29,0x5d,0x47,0xb9,0x08,0x59,0x47,0xb9};
-static const BYTE kStock[] = {0x28,0x7d,0x08,0x1b,0x13,0x79,0x1f,0x53}, kFixed[] = {0x13,0xa0,0x91,0x52,0xf3,0x04,0xa0,0x72};
-static const BYTE kAfter[] = {0x73,0x0a,0x00,0x34,0x08,0x00,0x80,0x12};
+struct Spot { BYTE before[16], stock[8], fixed[8], after[8]; };
+static const Spot kSpots[] = {
+    {{0x49,0x7d,0x40,0x91,0x48,0x7d,0x40,0x91,0x29,0x5d,0x47,0xb9,0x08,0x59,0x47,0xb9}, {0x28,0x7d,0x08,0x1b,0x13,0x79,0x1f,0x53}, {0x13,0xa0,0x91,0x52,0xf3,0x04,0xa0,0x72}, {0x73,0x0a,0x00,0x34,0x08,0x00,0x80,0x12}},   // 8480
+    {{0x49,0x4d,0x40,0x91,0x48,0x4d,0x40,0x91,0x29,0xd5,0x44,0xb9,0x08,0xd1,0x44,0xb9}, {0x28,0x7d,0x08,0x1b,0x17,0x79,0x1f,0x53}, {0x17,0xa0,0x91,0x52,0xf7,0x04,0xa0,0x72}, {0x77,0x0a,0x00,0x34,0x08,0x00,0x80,0x12}},   // 8380
+};
 
 std::wstring AppDir() { wchar_t b[MAX_PATH]; GetModuleFileNameW(nullptr, b, MAX_PATH); std::wstring s = b; return s.substr(0, s.rfind(L'\\')); }
 static std::wstring expand(const std::wstring& s) { wchar_t b[1024]; DWORD n = ExpandEnvironmentStringsW(s.c_str(), b, 1024); return n && n <= 1024 ? b : s; }
@@ -22,16 +26,16 @@ static bool readAll(const std::wstring& f, std::vector<BYTE>& o) {
     LARGE_INTEGER z{}; GetFileSizeEx(h, &z); bool ok = z.QuadPart > 0 && z.QuadPart < 256 << 20; if (ok) { o.resize((size_t)z.QuadPart); DWORD n = 0; ok = ReadFile(h, o.data(), (DWORD)o.size(), &n, nullptr) && n == o.size(); } CloseHandle(h); return ok;
 }
 // 1 stock, 2 fixed, 0 not recognised (missing, or not exactly one match)
-static int inspect(const std::vector<BYTE>& b, size_t* at = nullptr) {
-    int kind = 0, hits = 0; const size_t A = sizeof kBefore, M = sizeof kStock, Z = sizeof kAfter; if (b.size() < A + M + Z) return 0;
-    for (size_t i = 0; i + A + M + Z <= b.size(); i += 4) if (b[i] == kBefore[0] && !memcmp(&b[i], kBefore, A) && !memcmp(&b[i + A + M], kAfter, Z)) {
-        bool s = !memcmp(&b[i + A], kStock, M), f = !memcmp(&b[i + A], kFixed, M); if (s || f) { hits++; kind = s ? 1 : 2; if (at) *at = i + A; } }
+static int inspect(const std::vector<BYTE>& b, size_t* at = nullptr, const Spot** spot = nullptr) {
+    int kind = 0, hits = 0; if (b.size() < sizeof(Spot)) return 0;
+    for (size_t i = 0; i + 32 <= b.size(); i += 4) for (auto& s : kSpots) if (b[i] == s.before[0] && !memcmp(&b[i], s.before, 16) && !memcmp(&b[i + 24], s.after, 8)) {
+        bool stock = !memcmp(&b[i + 16], s.stock, 8), fixed = !memcmp(&b[i + 16], s.fixed, 8); if (stock || fixed) { hits++; kind = stock ? 1 : 2; if (at) *at = i + 16; if (spot) *spot = &s; } }
     return hits == 1 ? kind : 0;
 }
-std::wstring CameraDevice() { wchar_t l[2048]{}; return CM_Get_Device_ID_ListW(L"DISPLAY\\QCOM_AVSTREAM_8480", l, 2048, CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT) == CR_SUCCESS ? l : L""; }
+std::wstring CameraDevice() { for (auto id : kIds) { wchar_t l[2048]{}; if (CM_Get_Device_ID_ListW(id, l, 2048, CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT) == CR_SUCCESS && *l) return l; } return L""; }
 // While hidden, the camera is missing from every device list in the user's session, even for administrators. Only its registry entry shows.
 bool CameraHiddenFromHere() {
-    HKEY k; if (!CameraDevice().empty() || RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Enum\\DISPLAY\\QCOM_AVStream_8480", 0, KEY_READ, &k)) return false; RegCloseKey(k);
+    if (!CameraDevice().empty()) return false; bool known = false; for (auto id : kIds) { HKEY k; if (!RegOpenKeyExW(HKEY_LOCAL_MACHINE, (std::wstring(L"SYSTEM\\CurrentControlSet\\Enum\\") + id).c_str(), 0, KEY_READ, &k)) { RegCloseKey(k); known = true; } } if (!known) return false;
     SC_HANDLE m = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT), s = m ? OpenServiceW(m, SVC_NAME, SERVICE_QUERY_STATUS) : nullptr; bool ours = s != nullptr; if (s) CloseServiceHandle(s); if (m) CloseServiceHandle(m); return ours;
 }
 // The service shows the camera whenever it starts or stops, so start it if needed and then stop it.
@@ -44,20 +48,20 @@ bool SensorPowered() {
     ULONG n = 0; if (CM_Get_Device_ID_List_SizeW(&n, L"ACPI", CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT)) return false; std::vector<wchar_t> b(n + 1); if (CM_Get_Device_ID_ListW(L"ACPI", b.data(), n, CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT)) return false;
     for (wchar_t* s = b.data(); *s; s += wcslen(s) + 1) if (wcsstr(s, L"VEN_OVTI&DEV_02C1")) { DEVINST d; CM_POWER_DATA p{}; ULONG k = sizeof p; DEVPROPTYPE t; if (!CM_Locate_DevNodeW(&d, s, 0) && !CM_Get_DevNode_PropertyW(d, &DEVPKEY_Device_PowerData, &t, (BYTE*)&p, &k, 0)) return p.PD_MostRecentPowerState == PowerDeviceD0; } return false;
 }
-// Surface Laptop 8s come with one of two cameras. The raw format here is that of the 2 megapixel OmniVision OV02C10; the 12 megapixel Sony IMX681 differs.
+// The raw format here is that of the OmniVision OV02C10, the 1080p camera in the Surface Laptop 7 and 8.
 bool SensorSupported() { ULONG n = 0; if (CM_Get_Device_ID_List_SizeW(&n, L"ACPI", CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT)) return false; std::vector<wchar_t> b(n + 1); if (CM_Get_Device_ID_ListW(L"ACPI", b.data(), n, CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT)) return false; for (wchar_t* s = b.data(); *s; s += wcslen(s) + 1) if (wcsstr(s, L"VEN_OVTI&DEV_02C1") || wcsstr(s, L"OVTI02C1")) return true; return false; }
 bool DriverSupported() { std::vector<BYTE> b; auto s = StockPlugin(); return !s.empty() && readAll(s, b) && inspect(b) == 1; }
 static DEVINST node() { auto d = CameraDevice(); DEVINST n = 0; return !d.empty() && CM_Locate_DevNodeW(&n, &d[0], CM_LOCATE_DEVNODE_NORMAL) == CR_SUCCESS ? n : 0; }
 std::wstring StockPlugin() {
     DEVINST d = node(); if (!d) return L""; wchar_t inf[MAX_PATH]{}, path[MAX_PATH]{}; ULONG n = sizeof inf; DEVPROPTYPE t; if (CM_Get_DevNode_PropertyW(d, &DEVPKEY_Device_DriverInfPath, &t, (BYTE*)inf, &n, 0)) return L"";
-    if (!SetupGetInfDriverStoreLocationW(inf, nullptr, nullptr, path, MAX_PATH, nullptr)) return L""; std::wstring s = path; s = s.substr(0, s.rfind(L'\\') + 1) + kDll; return GetFileAttributesW(s.c_str()) == INVALID_FILE_ATTRIBUTES ? L"" : s;
+    if (!SetupGetInfDriverStoreLocationW(inf, nullptr, nullptr, path, MAX_PATH, nullptr)) return L""; std::wstring s = path; s = s.substr(0, s.rfind(L'\\') + 1); for (auto n : kDlls) if (GetFileAttributesW((s + n).c_str()) != INVALID_FILE_ATTRIBUTES) return s + n; return L"";
 }
 std::wstring ActivePlugin() { wchar_t b[1024]{}; DWORD n = sizeof b; return RegGetValueW(HKEY_LOCAL_MACHINE, kKey, nullptr, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, b, &n) ? L"" : b; }
 bool PluginIsPatched(const std::wstring& f) { std::vector<BYTE> b; return readAll(f, b) && inspect(b) == 2; }
-static std::wstring ourPlugin() { return AppDir() + L"\\camera\\" + kDll; }
+static bool isOurs(const std::wstring& f) { for (auto n : kDlls) if (same(f, AppDir() + L"\\camera\\" + n)) return true; return false; }
 Plug PluginState() {
     if (CameraDevice().empty()) return Plug::NoCamera; std::vector<BYTE> b; auto a = ActivePlugin(); if (a.empty() || !readAll(a, b)) return Plug::Unknown;
-    int k = inspect(b); return k == 1 ? Plug::Stock : k != 2 ? Plug::Unknown : same(a, ourPlugin()) ? Plug::Ours : Plug::OtherPatched;
+    int k = inspect(b); return k == 1 ? Plug::Stock : k != 2 ? Plug::Unknown : isOurs(a) ? Plug::Ours : Plug::OtherPatched;
 }
 static bool point(const std::wstring& f) {
     std::wstring v = f, w = expand(L"%SystemRoot%"); if (_wcsnicmp(v.c_str(), w.c_str(), w.size()) == 0) v = L"%SystemRoot%" + v.substr(w.size());
@@ -70,9 +74,9 @@ bool StopCameraService() {   // it holds the plug-in open; Windows starts it aga
 }
 bool PatchPlugin(std::wstring& why) {
     auto src = StockPlugin(); if (src.empty()) { why = L"This laptop does not have the supported Surface camera driver."; return false; }
-    std::vector<BYTE> b; size_t at = 0; if (!readAll(src, b)) { why = L"The camera plug-in could not be read."; return false; }
-    if (inspect(b, &at) != 1) { why = L"This version of the camera driver is not supported yet. Nothing was changed."; return false; }
-    auto dst = ourPlugin(), dir = AppDir() + L"\\camera"; memcpy(&b[at], kFixed, sizeof kFixed); std::vector<BYTE> have; bool ready = readAll(dst, have) && have == b;
+    std::vector<BYTE> b; size_t at = 0; const Spot* spot = nullptr; if (!readAll(src, b)) { why = L"The camera plug-in could not be read."; return false; }
+    if (inspect(b, &at, &spot) != 1) { why = L"This version of the camera driver is not supported yet. Nothing was changed."; return false; }
+    auto dir = AppDir() + L"\\camera", dst = dir + src.substr(src.rfind(L'\\')); memcpy(&b[at], spot->fixed, sizeof spot->fixed); std::vector<BYTE> have; bool ready = readAll(dst, have) && have == b;
     if (ready && same(ActivePlugin(), dst)) return true;
     if (!StopCameraService()) { why = L"The camera is busy. Close apps that use it and try again."; return false; }
     if (!ready) {
