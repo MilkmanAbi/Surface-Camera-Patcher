@@ -2,6 +2,14 @@
 
 Versions follow [semver](https://semver.org).
 
+## 1.0.3
+
+- Fixed the settings jumping around when you scroll past the top or bottom.
+- "Reset to defaults" button on the Picture and Noise tabs. It leaves Mirror and the graphics chip or processor choice alone.
+- Sliders glide to their new value when you reset or pick a preset.
+
+For the Snapdragon Surface Laptop 7 and 8. The installer checks.
+
 ## 1.0.2
 
 - Works on the Snapdragon Surface Laptop 7 too. Same sensor and same Qualcomm bug, checked against Microsoft's driver package for it, not yet on a real one.
